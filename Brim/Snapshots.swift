@@ -34,11 +34,28 @@ enum Snapshots {
             m.timer = timer
         }
         let focusOpen = model { m in m.timer = timer; m.tab = .focus }
+        let nextUp = model { m in
+            m.timer = timer; m.tab = .next; m.calendarAccess = .granted
+            m.events = [
+                AgendaEvent(id: "1", title: "Design review", start: base.addingTimeInterval(-20 * 60), end: base.addingTimeInterval(10 * 60), colorHex: "FF9F0A"),
+                AgendaEvent(id: "2", title: "Standup", start: base.addingTimeInterval(4 * 60), end: base.addingTimeInterval(19 * 60),
+                            joinURL: URL(string: "https://meet.google.com/abc-defg-hij"), colorHex: "0A84FF"),
+                AgendaEvent(id: "3", title: "1:1 with Sam", start: base.addingTimeInterval(95 * 60), end: base.addingTimeInterval(125 * 60), colorHex: "BF5AF2"),
+            ]
+        }
+        let meetingPeek = model { m in m.peek = Peek(key: "meeting", symbol: "video.fill", text: "Standup · 5 min", priority: .info) }
+        let notes = model { m in
+            m.timer = timer; m.tab = .notes
+            m.notes = "Call the bank before 4\nIdeas: notch swipe to close ✓, calendar join button ✓\nBuy coffee beans"
+        }
 
         save(scene(running, e: 0, crop: 120), dir.appending(path: "closed-timer.png"))
         save(scene(charging, e: 0, crop: 120), dir.appending(path: "closed-charging.png"))
         save(scene(focusOpen, e: 1, crop: 260), dir.appending(path: "open-focus.png"))
         save(scene(shelf, e: 1, crop: 260), dir.appending(path: "open-shelf.png"))
+        save(scene(nextUp, e: 1, crop: 260), dir.appending(path: "open-next.png"))
+        save(scene(notes, e: 1, crop: 260), dir.appending(path: "open-notes.png"))
+        save(scene(meetingPeek, e: 0, crop: 120), dir.appending(path: "closed-meeting.png"))
 
         // Frames for the open/close GIF.
         let frames = dir.appending(path: "frames")
@@ -63,7 +80,7 @@ enum Snapshots {
                 Text("File"); Text("Edit"); Text("View"); Text("Go")
                 Spacer()
                 Image(systemName: "wifi"); Image(systemName: "battery.75percent")
-                Text("Tue 10:41")
+                Text(Date(timeIntervalSinceReferenceDate: 800_000_000), format: .dateTime.weekday().hour().minute())
             }
             .font(.system(size: 13))
             .foregroundStyle(.white)

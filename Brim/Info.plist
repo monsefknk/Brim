@@ -22,5 +22,7 @@
 	<string>1</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Brim shows your next meetings in the notch and reminds you before they start.</string>
 </dict>
 </plist>

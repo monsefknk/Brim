@@ -10,6 +10,10 @@ public struct HoverIntent: Sendable {
     /// Set while the open state is pinned (e.g. a drag is in flight, or a menu is showing).
     public var pinned = false
 
+    /// After a deliberate close (swipe up, hotkey) the notch stays shut until the pointer leaves,
+    /// otherwise it would reopen under the resting cursor straight away.
+    public private(set) var suppressed = false
+
     private var enteredAt: Date?
     private var leftAt: Date?
 
@@ -19,7 +23,11 @@ public struct HoverIntent: Sendable {
     @discardableResult
     public mutating func update(inside: Bool, dragging: Bool = false, at now: Date) -> Bool {
         let before = isOpen
-        if dragging && inside { isOpen = true; enteredAt = now; leftAt = nil; return before != isOpen }
+        if dragging && inside { isOpen = true; suppressed = false; enteredAt = now; leftAt = nil; return before != isOpen }
+        if suppressed {
+            if !inside { suppressed = false; enteredAt = nil }
+            return before != isOpen
+        }
         if inside {
             leftAt = nil
             if enteredAt == nil { enteredAt = now }
@@ -42,4 +50,10 @@ public struct HoverIntent: Sendable {
     }
 
     public mutating func close() { isOpen = false; enteredAt = nil; leftAt = nil }
+
+    /// Closes now and stays closed until the pointer leaves the hot zone.
+    public mutating func dismiss() { close(); pinned = false; suppressed = true }
+
+    /// Opens now (a swipe down or the hotkey), skipping the hover delay.
+    public mutating func force(at now: Date) { isOpen = true; suppressed = false; enteredAt = now; leftAt = nil }
 }

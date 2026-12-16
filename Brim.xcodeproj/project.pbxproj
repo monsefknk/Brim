@@ -22,6 +22,7 @@
 		51A8E00185AE04B02A503698 /* BrimApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrimApp.swift; sourceTree = "<group>"; };
 		5E2D8761F12D926DEFF43588 /* BrimKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BrimKit; path = BrimKit; sourceTree = SOURCE_ROOT; };
 		6A79EB2E0B77772FC75B73CB /* Snapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Snapshots.swift; sourceTree = "<group>"; };
+		AEAF75BF2154605D99F71F56 /* Brim.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Brim.entitlements; sourceTree = "<group>"; };
 		B3B5416BDA28EAB259EA0977 /* Brim.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Brim.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D4ECC792D79CC6BD77D66CDC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -50,6 +51,7 @@
 			isa = PBXGroup;
 			children = (
 				D4ECC792D79CC6BD77D66CDC /* Assets.xcassets */,
+				AEAF75BF2154605D99F71F56 /* Brim.entitlements */,
 				51A8E00185AE04B02A503698 /* BrimApp.swift */,
 				0D1FC923CB3792F5762E34AA /* Info.plist */,
 				3C961733681CEE5D33779AED /* Model.swift */,
@@ -163,6 +165,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Brim/Brim.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -304,6 +307,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Brim/Brim.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;

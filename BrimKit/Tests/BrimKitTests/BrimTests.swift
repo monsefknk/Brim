@@ -202,3 +202,101 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(abs(NotchOutline.length(o.trace(1)) - o.length) < 1e-6)
     }
 }
+
+@Suite struct DismissTests {
+    @Test func swipedClosedStaysClosedUntilThePointerLeaves() {
+        var h = HoverIntent()
+        h.force(at: t0)
+        #expect(h.isOpen)
+        h.dismiss()
+        h.update(inside: true, at: t0 + 1); h.update(inside: true, at: t0 + 3)
+        #expect(!h.isOpen)                                   // resting on the notch doesn't reopen it
+        h.update(inside: false, at: t0 + 4)
+        h.update(inside: true, at: t0 + 5); h.update(inside: true, at: t0 + 5.3)
+        #expect(h.isOpen)                                    // leaving and coming back does
+    }
+
+    @Test func aFileDragOverridesTheDismissal() {
+        var h = HoverIntent()
+        h.dismiss()
+        h.update(inside: true, dragging: true, at: t0)
+        #expect(h.isOpen && !h.suppressed)
+    }
+}
+
+@Suite struct SwipeTests {
+    @Test func oneTrackpadGestureFiresOnce() {
+        var s = SwipeDetector()
+        var fired: [SwipeDetector.Direction] = []
+        if let d = s.feed(fingerDX: 0, fingerDY: 4, phase: .began, at: t0) { fired.append(d) }
+        for i in 1...20 { if let d = s.feed(fingerDX: 0.5, fingerDY: 6, phase: .changed, at: t0 + Double(i) * 0.01) { fired.append(d) } }
+        if let d = s.feed(fingerDX: 0, fingerDY: 0, phase: .ended, at: t0 + 0.3) { fired.append(d) }
+        for _ in 0..<10 { if let d = s.feed(fingerDX: 0, fingerDY: 8, phase: .momentum, at: t0 + 0.4) { fired.append(d) } }
+        #expect(fired == [.up])
+    }
+
+    @Test func smallOrSidewaysMovementIsIgnored() {
+        var s = SwipeDetector()
+        _ = s.feed(fingerDX: 0, fingerDY: 0, phase: .began, at: t0)
+        #expect(s.feed(fingerDX: 0, fingerDY: -12, phase: .changed, at: t0) == nil)
+        #expect(s.feed(fingerDX: 0, fingerDY: 0, phase: .ended, at: t0) == nil)       // too short
+        _ = s.feed(fingerDX: 0, fingerDY: 0, phase: .began, at: t0 + 1)
+        #expect(s.feed(fingerDX: 60, fingerDY: 30, phase: .changed, at: t0 + 1) == nil) // mostly horizontal
+    }
+
+    @Test func downSwipes() {
+        var s = SwipeDetector()
+        _ = s.feed(fingerDX: 0, fingerDY: 0, phase: .began, at: t0)
+        #expect(s.feed(fingerDX: 2, fingerDY: -40, phase: .changed, at: t0) == .down)
+    }
+
+    @Test func mouseWheelClicksGroupByTime() {
+        var s = SwipeDetector()
+        #expect(s.feed(fingerDX: 0, fingerDY: 10, phase: .none, at: t0) == nil)
+        #expect(s.feed(fingerDX: 0, fingerDY: 10, phase: .none, at: t0 + 0.1) == nil)
+        #expect(s.feed(fingerDX: 0, fingerDY: 10, phase: .none, at: t0 + 0.2) == .up)
+        #expect(s.feed(fingerDX: 0, fingerDY: 10, phase: .none, at: t0 + 1) == nil)   // new gesture, starts over
+    }
+}
+
+@Suite struct AgendaTests {
+    func event(_ title: String, inMinutes m: Double, length: Double = 30, allDay: Bool = false) -> AgendaEvent {
+        AgendaEvent(id: title, title: title, start: t0 + m * 60, end: t0 + (m + length) * 60, isAllDay: allDay)
+    }
+
+    @Test func upcomingSkipsAllDayAndFinished() {
+        let list = Agenda.upcoming([event("Later", inMinutes: 90), event("Holiday", inMinutes: -60, length: 1440, allDay: true),
+                                    event("Done", inMinutes: -60), event("Now", inMinutes: -10), event("Soon", inMinutes: 5)], at: t0)
+        #expect(list.map(\.title) == ["Now", "Soon", "Later"])
+    }
+
+    @Test func remindersAtTenFiveOneAndStart() {
+        let e = event("Standup", inMinutes: 12)
+        var announced = Set<Int>(), fired: [Int] = []
+        for second in stride(from: 0.0, through: 13 * 60, by: 10) {
+            if let m = Agenda.dueMark(for: e, at: t0 + second, announced: announced) { announced.insert(m); fired.append(m) }
+        }
+        #expect(fired == [10, 5, 1, 0])
+    }
+
+    @Test func wakingFromSleepGivesOneCurrentReminderNotABacklog() {
+        let e = event("Review", inMinutes: 3)
+        #expect(Agenda.dueMark(for: e, at: t0, announced: []) == 5)
+        #expect(Agenda.dueMark(for: e, at: t0, announced: [1]) == nil)     // already past it
+    }
+
+    @Test func relativeText() {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        #expect(Agenda.relative(event("a", inMinutes: 3.2), at: t0, calendar: cal) == "in 4 min")
+        #expect(Agenda.relative(event("a", inMinutes: 0.5), at: t0, calendar: cal) == "now")
+        #expect(Agenda.relative(event("a", inMinutes: -5, length: 25), at: t0, calendar: cal) == "ends in 20 min")
+        #expect(Agenda.relative(event("a", inMinutes: 150), at: t0, calendar: cal) == "at 02:30")   // t0 is midnight UTC, Jan 1 2001
+    }
+
+    @Test func meetingLinks() {
+        #expect(MeetingLink.find(in: nil, "Room 4", "Join: https://us02web.zoom.us/j/8812345678?pwd=abc.") == URL(string: "https://us02web.zoom.us/j/8812345678?pwd=abc"))
+        #expect(MeetingLink.find(in: "https://meet.google.com/abc-defg-hij") == URL(string: "https://meet.google.com/abc-defg-hij"))
+        #expect(MeetingLink.find(in: "<https://teams.microsoft.com/l/meetup-join/19%3ameeting_X/0?context=1>")?.host == "teams.microsoft.com")
+        #expect(MeetingLink.find(in: "https://example.com/zoom.us/j/1", "Lunch") == nil)
+    }
+}

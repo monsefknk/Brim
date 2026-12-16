@@ -5,15 +5,20 @@
 ![macOS 14](https://img.shields.io/badge/macOS-14%2B-000?logo=apple)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
-Brim turns the notch into a small workspace. Hover over it and it opens into a focus timer and a file
-shelf. While it's closed, short "peeks" appear beside it, and a thin line traces the notch's edge as
-your focus session runs.
+Brim turns the notch into a small workspace. Hover over it and it opens into a focus timer, a file
+shelf, your next meetings and a notepad. While it's closed, short "peeks" appear beside it, and a thin
+line traces the notch's edge as your focus session runs. On a Force Touch trackpad you feel a soft tick
+as it opens; swipe up with two fingers to put it away.
 
 <p align="center"><img src="screenshots/open.gif" width="600" alt="The notch opening into the focus timer"></p>
 
 | Closed: the timer peeks out, progress traced along the edge | Closed: plugging in the charger |
 |---|---|
 | ![](screenshots/closed-timer.png) | ![](screenshots/closed-charging.png) |
+
+| Next up: meetings with a Join button | Notes |
+|---|---|
+| ![](screenshots/open-next.png) | ![](screenshots/open-notes.png) |
 
 <p align="center"><img src="screenshots/open-shelf.png" width="600" alt="The shelf holding five files"></p>
 
@@ -22,8 +27,17 @@ your focus session runs.
 - **Focus timer**: 25-minute sessions, short breaks, and a long break after every fourth session. The
   remaining time peeks out beside the notch, and the progress line fills along its edge. It keeps
   counting across relaunches.
-- **Shelf**: drop files on the notch to park them, then drag them out into any app. Open, Show in
-  Finder and Remove are in the right-click menu. Files that no longer exist are forgotten.
+- **Shelf**: drop files on the notch to park them, then drag them out into any app. The right-click
+  menu has Open, Show in Finder, AirDrop, Copy Path and Remove. Files that no longer exist are
+  forgotten.
+- **Next up** (optional, asks for Calendar access): what's on now and next, with a **Join** button when
+  the event has a Zoom, Meet, Teams, Webex or FaceTime link. A reminder peeks out 10, 5 and 1 minutes
+  before.
+- **Notes**: a scratchpad in the notch, saved as you type.
+- **Gestures and feel**: hover to open, with a trackpad tick. Two-finger swipe **up** closes it, and it
+  stays closed while your pointer rests there. Swipe **down** on the notch opens it at once.
+- **⌃⌥B** opens or closes it from the keyboard. Carbon hot keys need no Accessibility permission.
+- Settings in the menu bar: focus length (15/25/45/50 min), trackpad feedback, calendar, open at login.
 - **Peeks**: charger connected or removed, session finished, files added. A priority queue decides
   which one shows.
 - Works on Macs **without** a notch too: it draws a menu-bar-height pill at the top centre.
@@ -44,10 +58,15 @@ your focus session runs.
 - **The shape** is one outline: a flare into the screen edge, straight sides, and rounded bottom
   corners. The same outline draws the panel, and `trace(fraction)` gives the progress line by arc
   length. The tests check that length against the exact geometry.
+- **Swipes** are read from scroll events, once per gesture. Momentum is ignored, and "natural
+  scrolling" is undone with `isDirectionInvertedFromDevice`, so "up" always means your fingers moved
+  up. Mouse wheels work too.
+- **Meeting reminders** fire at the latest mark that's due. A Mac waking at T-3 gets one "5 min"
+  reminder, not a backlog of stale ones.
 - **Peeks** start their clock only when shown. A charging peek hidden behind "Focus done" still gets
   its full three seconds afterwards.
 
-All of this logic is in `BrimKit`, as pure value types with injected time. **22 tests**:
+All of this logic is in `BrimKit`, as pure value types with injected time. **33 tests**:
 
 ```bash
 cd BrimKit && swift test

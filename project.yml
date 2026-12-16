@@ -23,6 +23,11 @@ targets:
       properties:
         CFBundleDisplayName: Brim
         LSUIElement: true
+        NSCalendarsFullAccessUsageDescription: Brim shows your next meetings in the notch and reminds you before they start.
+    entitlements:
+      path: Brim/Brim.entitlements
+      properties:
+        com.apple.security.personal-information.calendars: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.portfolio.brim

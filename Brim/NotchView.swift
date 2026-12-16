@@ -9,8 +9,15 @@ struct NotchLayout {
     var notch: CGSize          // the hardware notch (or pill)
     var notchCenterX: CGFloat  // relative to the window
 
-    func rect(expansion e: CGFloat, wings: Bool) -> CGRect {
-        let closedW = notch.width + (wings ? 2 * NotchGeometry.wingWidth : 0) + 2 * flare(0)
+    /// Both wings get the width the peek's text needs (symmetry looks calmer than a lopsided notch).
+    static func wingWidth(for peek: Peek?) -> CGFloat {
+        guard let text = peek?.text else { return 0 }
+        let w = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width
+        return max(NotchGeometry.wingWidth, min(180, ceil(w) + 26))
+    }
+
+    func rect(expansion e: CGFloat, wing: CGFloat) -> CGRect {
+        let closedW = notch.width + 2 * wing + 2 * flare(0)
         let closed = CGRect(x: notchCenterX - closedW / 2, y: 0, width: closedW, height: notch.height)
         let open = CGRect(x: notchCenterX - window.width / 2, y: 0, width: window.width, height: window.height)
         return CGRect(x: closed.minX + (open.minX - closed.minX) * e, y: 0,
@@ -43,10 +50,11 @@ struct NotchView: View {
     var fixedExpansion: CGFloat?
 
     private var e: CGFloat { fixedExpansion ?? (model.isOpen ? 1 : 0) }
-    private var showWings: Bool { model.peek != nil }
+    private var wingKey: String { model.peek.map { "\($0.key)\($0.text.count > 8)" } ?? "" }
 
     var body: some View {
-        let r = layout.rect(expansion: e, wings: showWings)
+        let wing = NotchLayout.wingWidth(for: model.peek)
+        let r = layout.rect(expansion: e, wing: wing)
         let flare = layout.flare(e), corner = layout.corner(e)
         ZStack(alignment: .topLeading) {
             NotchShape(flare: flare, corner: corner)
@@ -59,7 +67,7 @@ struct NotchView: View {
                     .stroke(model.timer.phase == .focus ? Color.accentColor : .orange, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     .opacity(model.timer.isRunning ? 1 : 0.5)
             }
-            if e < 0.5, let peek = model.peek { wings(peek, rect: r).opacity(1 - e * 2) }
+            if e < 0.5, let peek = model.peek { wings(peek, rect: r, wing: wing).opacity(1 - e * 2) }
             if e > 0.5 {
                 expanded
                     .frame(width: r.width - 2 * flare - 36, height: r.height - layout.notch.height - 14, alignment: .top)
@@ -69,23 +77,23 @@ struct NotchView: View {
         }
         .frame(width: layout.window.width, height: layout.window.height, alignment: .topLeading)
         .animation(fixedExpansion == nil ? .spring(response: 0.38, dampingFraction: 0.78) : nil, value: model.isOpen)
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: showWings)
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: wingKey)
         .modifier(FileDrop(model: model, enabled: fixedExpansion == nil))
         .environment(\.colorScheme, .dark)
     }
 
-    private func wings(_ peek: Peek, rect r: CGRect) -> some View {
+    private func wings(_ peek: Peek, rect r: CGRect, wing: CGFloat) -> some View {
         HStack(spacing: 0) {
             Image(systemName: peek.symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(peek.priority == .alert ? Color.accentColor : .white)
-                .frame(width: NotchGeometry.wingWidth)
+                .frame(width: wing)
             Spacer(minLength: layout.notch.width)
             Text(peek.text)
                 .font(.system(size: 12, weight: .semibold).monospacedDigit())
                 .foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(width: NotchGeometry.wingWidth)
+                .frame(width: wing)
         }
         .frame(width: r.width - 2 * layout.flare(0), height: layout.notch.height)
         .offset(x: r.minX + layout.flare(0))
@@ -102,13 +110,15 @@ struct NotchView: View {
                         .buttonStyle(TabStyle(selected: model.tab == tab))
                 }
                 Spacer()
-                if let peek = model.peek, model.tab == .shelf || peek.key != "timer" {
+                if let peek = model.peek, peek.key != "timer" {
                     Label(peek.text, systemImage: peek.symbol).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 }
             }
             switch model.tab {
             case .focus: FocusPane(model: model)
             case .shelf: ShelfPane(model: model, scrolls: fixedExpansion == nil)
+            case .next: NextUpPane(model: model)
+            case .notes: NotesPane(model: model, editable: fixedExpansion == nil)
             }
         }
     }
@@ -249,6 +259,8 @@ struct ShelfTile: View {
         .contextMenu {
             Button("Open") { NSWorkspace.shared.open(URL(fileURLWithPath: item.path)) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) }
+            Button("AirDrop…") { NSSharingService(named: .sendViaAirDrop)?.perform(withItems: [URL(fileURLWithPath: item.path)]) }
+            Button("Copy Path") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(item.path, forType: .string) }
             Divider()
             Button("Remove from Shelf", action: remove)
         }
@@ -256,3 +268,104 @@ struct ShelfTile: View {
     }
 }
 
+
+struct NextUpPane: View {
+    var model: BrimModel
+    var body: some View {
+        switch model.calendarAccess {
+        case .off:
+            prompt("calendar", "See your next meetings here", "Brim reminds you 10, 5 and 1 minute before, with a Join button for video calls.") {
+                Button("Turn On Calendar") { model.setCalendar(true) }.buttonStyle(.borderedProminent)
+            }
+        case .denied:
+            prompt("calendar.badge.exclamationmark", "Brim can't read your calendar", "Allow it in System Settings → Privacy & Security → Calendars.") {
+                Button("Open Settings") {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
+                }
+            }
+        case .granted:
+            let list = model.upcoming
+            if list.isEmpty {
+                prompt("checkmark.seal", "Nothing else today", "Enjoy the quiet.") { EmptyView() }
+            } else {
+                VStack(spacing: 6) { ForEach(list) { EventRow(event: $0, now: model.now) } }
+            }
+        }
+    }
+
+    private func prompt(_ symbol: String, _ title: String, _ detail: String, @ViewBuilder action: () -> some View) -> some View {
+        HStack(spacing: 16) {
+            Image(systemName: symbol).font(.system(size: 30)).foregroundStyle(.secondary).frame(width: 44)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.callout.weight(.semibold))
+                Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                action().padding(.top, 4)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxHeight: .infinity)
+    }
+}
+
+struct EventRow: View {
+    var event: AgendaEvent
+    var now: Date
+    var body: some View {
+        let live = event.start <= now
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 2).fill(Color(hex: event.colorHex ?? "66DB9E")).frame(width: 4, height: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(event.title).font(.callout.weight(.medium)).lineLimit(1)
+                Text(event.start, format: .dateTime.hour().minute()).font(.caption).foregroundStyle(.secondary)
+                + Text(" – ").font(.caption).foregroundStyle(.secondary)
+                + Text(event.end, format: .dateTime.hour().minute()).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(Agenda.relative(event, at: now)).font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(live ? Color.accentColor : .secondary)
+            if let url = event.joinURL {
+                Button("Join") { NSWorkspace.shared.open(url) }
+                    .buttonStyle(.borderedProminent).controlSize(.small)
+                    .accessibilityLabel("Join \(event.title)")
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(.white.opacity(live ? 0.09 : 0.04), in: .rect(cornerRadius: 10))
+    }
+}
+
+struct NotesPane: View {
+    @Bindable var model: BrimModel
+    var editable = true
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Group {
+                if editable {
+                    TextField("Jot something down…", text: $model.notes, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .lineLimit(5, reservesSpace: true)
+                } else {
+                    Text(model.notes).frame(maxWidth: .infinity, alignment: .leading).lineLimit(5)
+                }
+            }
+            .font(.system(size: 13))
+            .padding(10)
+            .background(.white.opacity(0.07), in: .rect(cornerRadius: 10))
+            HStack {
+                Text("Saved as you type").font(.caption).foregroundStyle(.tertiary)
+                Spacer()
+                Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(model.notes, forType: .string) }
+                    .buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(.secondary).disabled(model.notes.isEmpty)
+                Button("Clear") { model.notes = "" }
+                    .buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(.secondary).disabled(model.notes.isEmpty)
+            }
+        }
+    }
+}
+
+extension Color {
+    init(hex: String) {
+        let v = UInt32(hex, radix: 16) ?? 0x66DB9E
+        self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+    }
+}
