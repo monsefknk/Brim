@@ -43,6 +43,10 @@ enum Snapshots {
                 AgendaEvent(id: "3", title: "1:1 with Sam", start: base.addingTimeInterval(95 * 60), end: base.addingTimeInterval(125 * 60), colorHex: "BF5AF2"),
             ]
         }
+        let battery = BatteryReading(percent: 82, pluggedIn: false, charging: false, minutesToEmpty: 263)
+        for m in [running, focusOpen, nextUp] { m.battery = battery }
+        let batteryPeek = model { m in m.battery = battery; m.peek = Peek(key: "battery", symbol: battery.symbol, text: "82%", priority: .ambient, duration: nil) }
+        let mirror = model { m in m.battery = battery; m.tab = .mirror; m.timer = timer }
         let meetingPeek = model { m in m.peek = Peek(key: "meeting", symbol: "video.fill", text: "Standup · 5 min", priority: .info) }
         let notes = model { m in
             m.timer = timer; m.tab = .notes
@@ -56,6 +60,8 @@ enum Snapshots {
         save(scene(nextUp, e: 1, crop: 260), dir.appending(path: "open-next.png"))
         save(scene(notes, e: 1, crop: 260), dir.appending(path: "open-notes.png"))
         save(scene(meetingPeek, e: 0, crop: 120), dir.appending(path: "closed-meeting.png"))
+        save(scene(batteryPeek, e: 0, crop: 120), dir.appending(path: "closed-battery.png"))
+        save(scene(mirror, e: 1, crop: 260), dir.appending(path: "open-mirror.png"))
 
         // Frames for the open/close GIF.
         let frames = dir.appending(path: "frames")

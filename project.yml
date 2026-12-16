@@ -23,11 +23,13 @@ targets:
       properties:
         CFBundleDisplayName: Brim
         LSUIElement: true
+        NSCameraUsageDescription: Brim shows a small mirror from your camera while the Mirror tab is open.
         NSCalendarsFullAccessUsageDescription: Brim shows your next meetings in the notch and reminds you before they start.
     entitlements:
       path: Brim/Brim.entitlements
       properties:
         com.apple.security.personal-information.calendars: true
+        com.apple.security.device.camera: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.portfolio.brim

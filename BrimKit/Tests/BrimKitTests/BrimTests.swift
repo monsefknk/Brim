@@ -300,3 +300,39 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(MeetingLink.find(in: "https://example.com/zoom.us/j/1", "Lunch") == nil)
     }
 }
+
+@Suite struct BatteryTests {
+    @Test func readsIOKitDescriptions() {
+        let r = BatteryReading(description: ["Current Capacity": 41, "Max Capacity": 50, "Power Source State": "Battery Power",
+                                             "Is Charging": false, "Time to Empty": 135, "Time to Full Charge": -1])
+        #expect(r == BatteryReading(percent: 82, pluggedIn: false, charging: false, minutesToEmpty: 135))
+        #expect(r?.detail == "2:15 left")
+        #expect(BatteryReading(description: ["Max Capacity": 0]) == nil)
+    }
+
+    @Test func symbolsAndDetails() {
+        #expect(BatteryReading(percent: 82, pluggedIn: false, charging: false).symbol == "battery.75percent")
+        #expect(BatteryReading(percent: 9, pluggedIn: false, charging: false).symbol == "battery.0percent")
+        #expect(BatteryReading(percent: 50, pluggedIn: true, charging: true, minutesToFull: 40).symbol == "battery.100percent.bolt")
+        #expect(BatteryReading(percent: 50, pluggedIn: true, charging: true, minutesToFull: 40).detail == "Full in 0:40")
+        #expect(BatteryReading(percent: 100, pluggedIn: true, charging: false).detail == "Charged")
+        #expect(BatteryReading(percent: 80, pluggedIn: true, charging: false).detail == "Not charging")   // optimised charging hold
+        #expect(BatteryReading(percent: 60, pluggedIn: false, charging: false, minutesToEmpty: -1).detail == nil)
+    }
+
+    @Test func lowBatteryWarnsOncePerMark() {
+        var a = BatteryAlerts(), fired: [Int] = []
+        for p in stride(from: 30, through: 3, by: -1) {
+            if let m = a.check(BatteryReading(percent: p, pluggedIn: false, charging: false)) { fired.append(m) }
+        }
+        #expect(fired == [20, 10, 5])
+    }
+
+    @Test func aBigDropWarnsOnceAndChargingRearms() {
+        var a = BatteryAlerts()
+        #expect(a.check(BatteryReading(percent: 8, pluggedIn: false, charging: false)) == 10)
+        #expect(a.check(BatteryReading(percent: 7, pluggedIn: false, charging: false)) == nil)
+        _ = a.check(BatteryReading(percent: 7, pluggedIn: true, charging: true))
+        #expect(a.check(BatteryReading(percent: 19, pluggedIn: false, charging: false)) == 20)
+    }
+}

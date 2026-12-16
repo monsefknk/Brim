@@ -6,7 +6,7 @@
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 Brim turns the notch into a small workspace. Hover over it and it opens into a focus timer, a file
-shelf, your next meetings and a notepad. While it's closed, short "peeks" appear beside it, and a thin
+shelf, your next meetings, a notepad and a small camera mirror, with your battery level always in view. While it's closed, short "peeks" appear beside it, and a thin
 line traces the notch's edge as your focus session runs. On a Force Touch trackpad you feel a soft tick
 as it opens; swipe up with two fingers to put it away.
 
@@ -19,6 +19,8 @@ as it opens; swipe up with two fingers to put it away.
 | Next up: meetings with a Join button | Notes |
 |---|---|
 | ![](screenshots/open-next.png) | ![](screenshots/open-notes.png) |
+| **Mirror** (placeholder image, not a camera frame) | **Battery** beside the notch when nothing else is |
+| ![](screenshots/open-mirror.png) | ![](screenshots/closed-battery.png) |
 
 <p align="center"><img src="screenshots/open-shelf.png" width="600" alt="The shelf holding five files"></p>
 
@@ -34,10 +36,16 @@ as it opens; swipe up with two fingers to put it away.
   the event has a Zoom, Meet, Teams, Webex or FaceTime link. A reminder peeks out 10, 5 and 1 minutes
   before.
 - **Notes**: a scratchpad in the notch, saved as you type.
+- **Mirror**: a small, mirrored camera preview for checking yourself before a call. The camera runs
+  only while the Mirror tab is on screen, and stops the moment the notch closes or you switch tabs.
+- **Battery**: the percentage sits beside the notch when nothing else is showing, and in the open
+  header with time left ("4:23 left", "Full in 0:40", "Not charging" while macOS holds the charge).
+  Low-battery warnings come at 20, 10 and 5 percent, once each per discharge; plugging in re-arms them.
 - **Gestures and feel**: hover to open, with a trackpad tick. Two-finger swipe **up** closes it, and it
   stays closed while your pointer rests there. Swipe **down** on the notch opens it at once.
 - **⌃⌥B** opens or closes it from the keyboard. Carbon hot keys need no Accessibility permission.
-- Settings in the menu bar: focus length (15/25/45/50 min), trackpad feedback, calendar, open at login.
+- Settings in the menu bar: focus length (15/25/45/50 min), trackpad feedback, battery in the notch,
+  calendar, open at login.
 - **Peeks**: charger connected or removed, session finished, files added. A priority queue decides
   which one shows.
 - Works on Macs **without** a notch too: it draws a menu-bar-height pill at the top centre.
@@ -66,7 +74,7 @@ as it opens; swipe up with two fingers to put it away.
 - **Peeks** start their clock only when shown. A charging peek hidden behind "Focus done" still gets
   its full three seconds afterwards.
 
-All of this logic is in `BrimKit`, as pure value types with injected time. **33 tests**:
+All of this logic is in `BrimKit`, as pure value types with injected time. **37 tests**:
 
 ```bash
 cd BrimKit && swift test

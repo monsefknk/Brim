@@ -24,5 +24,7 @@
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Brim shows your next meetings in the notch and reminds you before they start.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Brim shows a small mirror from your camera while the Mirror tab is open.</string>
 </dict>
 </plist>

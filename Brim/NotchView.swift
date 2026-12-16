@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import BrimKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -86,7 +87,7 @@ struct NotchView: View {
         HStack(spacing: 0) {
             Image(systemName: peek.symbol)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(peek.priority == .alert ? Color.accentColor : .white)
+                .foregroundStyle(peekColor(peek))
                 .frame(width: wing)
             Spacer(minLength: layout.notch.width)
             Text(peek.text)
@@ -100,6 +101,12 @@ struct NotchView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private func peekColor(_ peek: Peek) -> Color {
+        if peek.key == "lowBattery" || (peek.key == "battery" && model.battery?.isLow == true) { return .red }
+        if peek.key == "battery", model.battery?.pluggedIn == true { return .green }
+        return peek.priority == .alert ? Color.accentColor : .white
+    }
+
     // MARK: Open
 
     private var expanded: some View {
@@ -110,15 +117,14 @@ struct NotchView: View {
                         .buttonStyle(TabStyle(selected: model.tab == tab))
                 }
                 Spacer()
-                if let peek = model.peek, peek.key != "timer" {
-                    Label(peek.text, systemImage: peek.symbol).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                }
+                if let b = model.battery { BatteryBadge(reading: b) }
             }
             switch model.tab {
             case .focus: FocusPane(model: model)
             case .shelf: ShelfPane(model: model, scrolls: fixedExpansion == nil)
             case .next: NextUpPane(model: model)
             case .notes: NotesPane(model: model, editable: fixedExpansion == nil)
+            case .mirror: MirrorPane(model: model, live: fixedExpansion == nil)
             }
         }
     }
@@ -151,7 +157,7 @@ struct TabStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: .semibold))
-            .padding(.horizontal, 12).padding(.vertical, 5)
+            .padding(.horizontal, 10).padding(.vertical, 5)
             .background(selected ? .white.opacity(0.16) : .clear, in: .capsule)
             .foregroundStyle(selected ? .white : .white.opacity(0.55))
             .opacity(configuration.isPressed ? 0.7 : 1)
@@ -368,4 +374,78 @@ extension Color {
         let v = UInt32(hex, radix: 16) ?? 0x66DB9E
         self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
     }
+}
+
+struct BatteryBadge: View {
+    var reading: BatteryReading
+    var body: some View {
+        HStack(spacing: 5) {
+            if let detail = reading.detail { Text(detail).foregroundStyle(.tertiary) }
+            Text("\(reading.percent)%").monospacedDigit()
+            Image(systemName: reading.symbol)
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(reading.isLow ? .red : reading.pluggedIn ? .green : .white, .white.opacity(0.5))
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Battery \(reading.percent) percent\(reading.pluggedIn ? ", plugged in" : "")")
+    }
+}
+
+/// A small mirror from the camera. The session only runs while this pane is on screen.
+struct MirrorPane: View {
+    var model: BrimModel
+    var live = true
+    var body: some View {
+        HStack(spacing: 18) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.06))
+                switch (live, model.cameraAccess) {
+                case (false, _):
+                    LinearGradient(colors: [Color(red: 0.32, green: 0.36, blue: 0.48), Color(red: 0.62, green: 0.5, blue: 0.46)], startPoint: .top, endPoint: .bottom)
+                    Image(systemName: "person.fill").font(.system(size: 64)).foregroundStyle(.white.opacity(0.35)).offset(y: 18)
+                case (true, .granted):
+                    CameraPreview(session: model.camera.session).scaleEffect(x: -1, y: 1)
+                case (true, .denied):
+                    message("video.slash", "Camera access is off")
+                case (true, .missing):
+                    message("video.slash", "No camera found")
+                case (true, .unknown):
+                    ProgressView().controlSize(.small)
+                }
+            }
+            .frame(width: 236, height: 133)
+            .clipShape(.rect(cornerRadius: 16))
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Mirror").font(.title3.weight(.semibold))
+                Text("Check your hair before the call. The camera turns off the moment the notch closes or you switch tabs.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if model.cameraAccess == .denied {
+                    Button("Open Camera Settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!)
+                    }
+                    .controlSize(.small).padding(.top, 4)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func message(_ symbol: String, _ text: String) -> some View {
+        VStack(spacing: 6) { Image(systemName: symbol).font(.title2); Text(text).font(.caption) }.foregroundStyle(.secondary)
+    }
+}
+
+struct CameraPreview: NSViewRepresentable {
+    let session: AVCaptureSession
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        let layer = AVCaptureVideoPreviewLayer(session: session)
+        layer.videoGravity = .resizeAspectFill
+        view.layer = layer
+        view.wantsLayer = true
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }

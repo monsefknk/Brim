@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import BrimKit
 import EventKit
 import IOKit.ps
@@ -7,11 +8,12 @@ import ServiceManagement
 
 @MainActor @Observable
 final class BrimModel {
-    enum Tab: String, CaseIterable { case focus = "Focus", shelf = "Shelf", next = "Next up", notes = "Notes" }
+    enum Tab: String, CaseIterable { case focus = "Focus", shelf = "Shelf", next = "Next up", notes = "Notes", mirror = "Mirror" }
+    enum CameraAccess { case unknown, granted, denied, missing }
     enum CalendarAccess { case off, granted, denied }
 
-    var isOpen = false
-    var tab: Tab = .focus
+    var isOpen = false { didSet { updateCamera() } }
+    var tab: Tab = .focus { didSet { updateCamera() } }
     var timer = FocusTimer() { didSet { save() } }
     var shelf = Shelf() { didSet { save() } }
     var notes = "" { didSet { defaults.set(notes, forKey: "notes") } }
@@ -28,12 +30,16 @@ final class BrimModel {
             if timer.phase == .focus && !timer.isRunning { timer.reset() }
         }
     }
+    var batteryInNotch = true { didSet { defaults.set(batteryInNotch, forKey: "batteryInNotch"); tick() } }
+    var battery: BatteryReading?
+    var cameraAccess = CameraAccess.unknown
+    @ObservationIgnored let camera = Camera()
     var calendarAccess = CalendarAccess.off
     var events: [AgendaEvent] = []
 
     private var queue = PeekQueue()
     private var clock: Timer?
-    private var lastPower: (charging: Bool, percent: Int)?
+    private var batteryAlerts = BatteryAlerts()
     private var announced: [String: Set<Int>] = [:]
     private var lastEventLoad = Date.distantPast
     @ObservationIgnored private let store = EKEventStore()
@@ -47,6 +53,7 @@ final class BrimModel {
         if defaults.object(forKey: "haptics") != nil { haptics = defaults.bool(forKey: "haptics") }
         let minutes = defaults.integer(forKey: "focusMinutes")
         if minutes > 0 { focusMinutes = minutes }
+        if defaults.object(forKey: "batteryInNotch") != nil { batteryInNotch = defaults.bool(forKey: "batteryInNotch") }
         shelf.prune()
         if defaults.bool(forKey: "calendar"), EKEventStore.authorizationStatus(for: .event) == .fullAccess { calendarAccess = .granted }
     }
@@ -73,7 +80,13 @@ final class BrimModel {
             queue.remove(key: "timer")
         }
         let halfSeconds = Int(now.timeIntervalSinceReferenceDate * 2)
-        if halfSeconds % 10 == 0 { checkPower() }
+        if halfSeconds % 10 == 0 || battery == nil { checkPower() }
+        // The battery level rests beside the notch when nothing else is showing there.
+        if batteryInNotch, !timer.isRunning, let b = battery {
+            queue.post(Peek(key: "battery", symbol: b.symbol, text: "\(b.percent)%", priority: .ambient, duration: nil))
+        } else {
+            queue.remove(key: "battery")
+        }
         if now.timeIntervalSince(lastEventLoad) > 60 { loadEvents() }
         remindMeetings()
         peek = queue.current(at: now)
@@ -145,18 +158,45 @@ final class BrimModel {
         defaults.set(try? JSONEncoder().encode(shelf), forKey: "shelf")
     }
 
-    /// Battery peeks from IOKit's public power-source API: shown when the charger is connected or removed.
+    /// Reads the internal battery through IOKit's public power-source API. Peeks when the charger is
+    /// connected or removed, and warns at 20, 10 and 5 percent.
     private func checkPower() {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef],
-              let first = list.first,
-              let desc = IOPSGetPowerSourceDescription(info, first)?.takeUnretainedValue() as? [String: Any],
-              let current = desc[kIOPSCurrentCapacityKey] as? Int, let max = desc[kIOPSMaxCapacityKey] as? Int, max > 0 else { return }
-        let charging = (desc[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
-        let percent = current * 100 / max
-        defer { lastPower = (charging, percent) }
-        guard let last = lastPower, last.charging != charging else { return }
-        post(Peek(key: "power", symbol: charging ? "bolt.fill" : "battery.75percent", text: charging ? "Charging \(percent)%" : "On battery \(percent)%", priority: .info, duration: 3))
+              let source = list.first(where: {
+                  (IOPSGetPowerSourceDescription(info, $0)?.takeUnretainedValue() as? [String: Any])?[kIOPSTypeKey] as? String == kIOPSInternalBatteryType
+              }),
+              let desc = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+              let reading = BatteryReading(description: desc) else { return }
+        defer { battery = reading }
+        if let last = battery, last.pluggedIn != reading.pluggedIn {
+            post(Peek(key: "power", symbol: reading.pluggedIn ? "bolt.fill" : "powerplug",
+                      text: reading.pluggedIn ? "Charging \(reading.percent)%" : "On battery", priority: .info, duration: 3))
+        }
+        if let mark = batteryAlerts.check(reading) {
+            post(Peek(key: "lowBattery", symbol: "battery.25percent", text: "Battery \(mark)%", priority: .alert, duration: 6))
+            Haptics.tap(self, .generic)
+        }
+    }
+
+    // MARK: Camera
+
+    /// The camera runs only while the Mirror tab is visible in the open notch.
+    private func updateCamera() {
+        guard isOpen, tab == .mirror else { camera.stop(); return }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            cameraAccess = camera.hasDevice ? .granted : .missing
+            camera.start()
+        case .notDetermined:
+            Task {
+                let ok = await AVCaptureDevice.requestAccess(for: .video)
+                cameraAccess = ok ? .granted : .denied
+                updateCamera()
+            }
+        default:
+            cameraAccess = .denied
+        }
     }
 
     static func hex(_ c: NSColor) -> String {
@@ -173,4 +213,29 @@ enum Haptics {
         guard model.haptics else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
     }
+}
+
+/// A capture session for the mirror, configured and run on its own queue (startRunning blocks).
+final class Camera: @unchecked Sendable {
+    let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "brim.camera")
+    private var configured = false
+    var hasDevice: Bool { AVCaptureDevice.default(for: .video) != nil }
+
+    func start() {
+        queue.async { [self] in
+            if !configured {
+                session.beginConfiguration()
+                session.sessionPreset = .high
+                if let device = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: device), session.canAddInput(input) {
+                    session.addInput(input)
+                }
+                session.commitConfiguration()
+                configured = true
+            }
+            if !session.isRunning { session.startRunning() }
+        }
+    }
+
+    func stop() { queue.async { [self] in if session.isRunning { session.stopRunning() } } }
 }

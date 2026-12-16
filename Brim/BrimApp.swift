@@ -24,6 +24,7 @@ struct BrimMenu: View {
             ForEach([15, 25, 45, 50], id: \.self) { Text("\($0) minutes").tag($0) }
         }
         Toggle("Trackpad Feedback", isOn: $model.haptics)
+        Toggle("Battery in the Notch", isOn: $model.batteryInNotch)
         Toggle("Calendar in the Notch", isOn: Binding(get: { model.calendarAccess == .granted }, set: { model.setCalendar($0) }))
         Toggle("Open at Login", isOn: $model.opensAtLogin)
         Divider()
