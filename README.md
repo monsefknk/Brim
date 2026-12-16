@@ -96,6 +96,28 @@ All of this logic is in `BrimKit`, as pure value types with injected time. **46 
 cd BrimKit && swift test
 ```
 
+## Light on the Mac
+
+Measured on a 14″ MacBook Pro, closed and idle, with `top` and `footprint` over 20 seconds while the
+Mac was in use:
+
+| | Before | After |
+|---|---|---|
+| CPU | ~3.3% | ~0.05% |
+| Energy impact | ~3.3 | ~0.05 |
+| Wake-ups | ~60 / s | ~0.1 / s |
+| Memory | 34 MB | 24 MB |
+
+What changed:
+- **No global mouse watching while closed.** A small window over the notch notices the pointer or a
+  file drag arriving. Only then does Brim follow the mouse, until it closes again.
+- **An adaptive clock.** Brim ticks every 0.5 s while open or fading a message, every 1 s for a
+  running timer, and every 5 s otherwise. Timer tolerance lets macOS batch the wake-ups.
+- **Events instead of polling.** Battery changes come from an IOKit run-loop source and track changes
+  from Music and Spotify notifications. CPU and memory are sampled only while the notch is open.
+- **No redundant redraws or writes.** Observable values are set only when they change, the timer is
+  saved only when its state changes, and window-server calls happen only on a real change.
+
 ## Inspiration
 
 This idea comes from [boring.notch](https://github.com/TheBoredTeam/boring.notch). I studied how it

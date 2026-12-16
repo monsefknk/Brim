@@ -47,6 +47,12 @@ public struct NotchGeometry: Equatable, Sendable {
         return p.x >= zone.minX && p.x <= zone.maxX && p.y >= zone.minY && p.y <= screen.maxY + 1
     }
 
+    /// The always-listening area over the closed notch (with the hover margin), up to the screen top.
+    public var hotZone: CGRect {
+        let z = closed.insetBy(dx: -Self.hoverMargin, dy: -Self.hoverMargin)
+        return CGRect(x: z.minX, y: z.minY, width: z.width, height: screen.maxY - z.minY)
+    }
+
     /// Width available beside the notch for a peek, on each side ("wings").
     public static let wingWidth: CGFloat = 76
     public var peekRect: CGRect { closed.insetBy(dx: -Self.wingWidth, dy: 0) }

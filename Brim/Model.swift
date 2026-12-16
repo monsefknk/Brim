@@ -13,10 +13,19 @@ final class BrimModel {
     enum CameraAccess { case unknown, granted, denied, missing }
     enum CalendarAccess { case off, granted, denied }
 
-    var isOpen = false { didSet { updateCamera(); if isOpen && !oldValue { refreshTrack() } } }
+    var isOpen = false {
+        didSet {
+            guard isOpen != oldValue else { return }
+            updateCamera()
+            if isOpen { refreshTrack(); sampleLoad() }
+            scheduleClock()
+            tick()
+        }
+    }
     var tab: Tab = .focus { didSet { updateCamera() } }
-    var timer = FocusTimer() { didSet { save() } }
-    var shelf = Shelf() { didSet { save() } }
+    // Saved only when they actually change: tick() runs the timer's mutating check often.
+    var timer = FocusTimer() { didSet { if timer != oldValue { save(); scheduleClock() } } }
+    var shelf = Shelf() { didSet { if shelf != oldValue { save() } } }
     var notes = "" { didSet { defaults.set(notes, forKey: "notes") } }
     var peek: Peek?
     var now = Date.now
@@ -68,32 +77,66 @@ final class BrimModel {
         if defaults.bool(forKey: "calendar"), EKEventStore.authorizationStatus(for: .event) == .fullAccess { calendarAccess = .granted }
     }
 
+    private var clockInterval: TimeInterval = 0
+    private var powerSource: CFRunLoopSource?
+
     func startClock() {
-        clock = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { self.tick() } }
         NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { _ in
             MainActor.assumeIsolated { self.loadEvents() }
         }
+        // Event-driven instead of polling: macOS tells us when power or the playing track changes.
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        if let source = IOPSNotificationCreateRunLoopSource({ ctx in
+            guard let ctx else { return }
+            let model = Unmanaged<BrimModel>.fromOpaque(ctx).takeUnretainedValue()
+            MainActor.assumeIsolated { model.checkPower() }
+        }, context)?.takeRetainedValue() {
+            powerSource = source
+            CFRunLoopAddSource(CFRunLoopGetMain(), source, .defaultMode)
+        }
+        for name in ["com.apple.Music.playerInfo", "com.spotify.client.PlaybackStateChanged"] {
+            DistributedNotificationCenter.default().addObserver(forName: .init(name), object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { if self.isOpen { self.refreshTrack() } }
+            }
+        }
+        checkPower()
         loadEvents()
+        scheduleClock()
         tick()
     }
 
+    /// Ticks only as often as what's on screen needs: twice a second while the notch is open or a
+    /// message is about to expire, once a second for a running timer, every 5 s otherwise. The
+    /// tolerance lets macOS coalesce the wake-ups with other work.
+    func scheduleClock() {
+        let interval: TimeInterval = isOpen || peek?.duration != nil ? 0.5 : timer.isRunning ? 1 : 5
+        guard interval != clockInterval else { return }
+        clockInterval = interval
+        clock?.invalidate()
+        let t = Timer(timeInterval: interval, repeats: true) { _ in MainActor.assumeIsolated { self.tick() } }
+        t.tolerance = interval * 0.2
+        RunLoop.main.add(t, forMode: .common)
+        clock = t
+    }
+
     func tick() {
-        now = .now
-        if let finished = timer.tick(at: now) {
+        let at = Date.now
+        // `now` drives redraws; publish it only when something on screen depends on the time.
+        if isOpen || timer.isRunning { now = at }
+        if let finished = timer.tick(at: at) {
             NSSound(named: "Glass")?.play()
             post(Peek(key: "done", symbol: finished == .focus ? "checkmark.circle.fill" : "cup.and.saucer.fill",
                       text: finished == .focus ? "Focus done" : "Break over", priority: .alert, duration: 6))
         }
         if timer.isRunning {
-            queue.post(Peek(key: "timer", symbol: timer.phase == .focus ? "timer" : "cup.and.saucer", text: FocusTimer.clock(timer.remaining(at: now)), priority: .ambient, duration: nil))
+            queue.post(Peek(key: "timer", symbol: timer.phase == .focus ? "timer" : "cup.and.saucer", text: FocusTimer.clock(timer.remaining(at: at)), priority: .ambient, duration: nil))
         } else {
             queue.remove(key: "timer")
         }
-        let halfSeconds = Int(now.timeIntervalSinceReferenceDate * 2)
-        if halfSeconds % 10 == 0 || battery == nil { checkPower() }
-        if halfSeconds % 4 == 0 {
-            sampleLoad()
-            if isOpen { refreshTrack() }
+        if isOpen {
+            let whole = Int(at.timeIntervalSinceReferenceDate)
+            if whole % 2 == 0 { sampleLoad() }
+            if whole % 15 == 0 { refreshTrack() }     // a safety net; changes arrive as notifications
         }
         // The battery level rests beside the notch when nothing else is showing there.
         if batteryInNotch, !timer.isRunning, let b = battery {
@@ -101,16 +144,22 @@ final class BrimModel {
         } else {
             queue.remove(key: "battery")
         }
-        if now.timeIntervalSince(lastEventLoad) > 60 { loadEvents() }
-        remindMeetings()
-        if let a = awake, !a.isActive(at: now) {
+        if at.timeIntervalSince(lastEventLoad) > 300 { loadEvents() }   // the store also notifies on changes
+        remindMeetings(at: at)
+        if let a = awake, !a.isActive(at: at) {
             stopAwake()
             post(Peek(key: "awake", symbol: "moon.zzz.fill", text: "Sleep allowed", duration: 3))
         }
-        peek = queue.current(at: now)
+        publishPeek(at: at)
     }
 
-    func post(_ p: Peek) { queue.post(p); peek = queue.current(at: now) }
+    private func publishPeek(at date: Date) {
+        let p = queue.current(at: date)
+        if p != peek { peek = p }
+        scheduleClock()
+    }
+
+    func post(_ p: Peek) { queue.post(p); publishPeek(at: .now) }
 
     func toggleTimer() { timer.toggle(at: .now); tick() }
     func skip() { timer.skip(at: .now); tick() }
@@ -149,9 +198,9 @@ final class BrimModel {
         }
     }
 
-    private func remindMeetings() {
-        for e in Agenda.upcoming(events, at: now, limit: 3) {
-            guard let mark = Agenda.dueMark(for: e, at: now, announced: announced[e.id] ?? []) else { continue }
+    private func remindMeetings(at date: Date) {
+        for e in Agenda.upcoming(events, at: date, limit: 3) {
+            guard let mark = Agenda.dueMark(for: e, at: date, announced: announced[e.id] ?? []) else { continue }
             announced[e.id, default: []].insert(mark)
             let text = mark == 0 ? "\(e.title) now" : "\(e.title) · \(mark) min"
             post(Peek(key: "meeting", symbol: e.joinURL != nil ? "video.fill" : "calendar", text: text,
@@ -178,7 +227,7 @@ final class BrimModel {
 
     /// Reads the internal battery through IOKit's public power-source API. Peeks when the charger is
     /// connected or removed, and warns at 20, 10 and 5 percent.
-    private func checkPower() {
+    func checkPower() {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef],
               let source = list.first(where: {
@@ -186,7 +235,7 @@ final class BrimModel {
               }),
               let desc = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
               let reading = BatteryReading(description: desc) else { return }
-        defer { battery = reading }
+        defer { if battery != reading { battery = reading } }
         if let last = battery, last.pluggedIn != reading.pluggedIn {
             post(Peek(key: "power", symbol: reading.pluggedIn ? "bolt.fill" : "powerplug",
                       text: reading.pluggedIn ? "Charging \(reading.percent)%" : "On battery", priority: .info, duration: 3))
@@ -213,7 +262,8 @@ final class BrimModel {
             if let out = NSAppleScript(source: NowPlayingParser.script(for: player))?.executeAndReturnError(&error).stringValue,
                let t = NowPlayingParser.parse(out, player: player) { found.append(t) }
         }
-        track = found.first(where: \.isPlaying) ?? found.first
+        let newTrack = found.first(where: \.isPlaying) ?? found.first
+        if newTrack != track { track = newTrack }
         trackFetchedAt = .now
     }
 
@@ -235,7 +285,10 @@ final class BrimModel {
         if ok == KERN_SUCCESS {
             let t = info.cpu_ticks
             let ticks = CPUTicks(user: UInt64(t.0), system: UInt64(t.1), idle: UInt64(t.2), nice: UInt64(t.3))
-            if let last = lastTicks { cpu = CPUTicks.load(from: last, to: ticks) }
+            if let last = lastTicks {
+                let load = CPUTicks.load(from: last, to: ticks)
+                if abs(load - cpu) >= 0.005 { cpu = load }
+            }
             lastTicks = ticks
         }
         var vm = vm_statistics64()
@@ -245,8 +298,9 @@ final class BrimModel {
         }
         if vmOK == KERN_SUCCESS {
             let app = UInt64(vm.internal_page_count) - min(UInt64(vm.internal_page_count), UInt64(vm.purgeable_count))
-            memory = MemoryLoad.used(appPages: app, wiredPages: UInt64(vm.wire_count), compressedPages: UInt64(vm.compressor_page_count),
+            let used = MemoryLoad.used(appPages: app, wiredPages: UInt64(vm.wire_count), compressedPages: UInt64(vm.compressor_page_count),
                                      pageSize: UInt64(sysconf(Int32(_SC_PAGESIZE))), physical: ProcessInfo.processInfo.physicalMemory)
+            if abs(used - memory) >= 0.005 { memory = used }
         }
     }
 

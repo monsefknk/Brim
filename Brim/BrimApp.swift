@@ -67,6 +67,8 @@ final class NotchController {
     private var hover = HoverIntent()
     private var swipe = SwipeDetector()
     private var monitors: [Any] = []
+    private var liveMonitors: [Any] = []
+    private let hotZone = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private var dragChangeCount = NSPasteboard(name: .drag).changeCount
     private var pending: DispatchWorkItem?
     /// Opened from the keyboard: stays open until the pointer has visited it, or a click lands elsewhere.
@@ -89,15 +91,25 @@ final class NotchController {
         panel.orderFrontRegardless()
         Self.shared = self
 
-        let moved: (NSEvent) -> Void = { [weak self] _ in MainActor.assumeIsolated { self?.sample() } }
-        monitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged], handler: moved) as Any)
-        monitors.append(NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { e in moved(e); return e } as Any)
+        // A tiny catcher over the notch: it notices the pointer or a file drag arriving, so Brim
+        // doesn't have to watch every mouse movement on the screen while it's closed.
+        hotZone.setFrame(geometry.hotZone, display: false)
+        hotZone.level = .statusBar
+        hotZone.isOpaque = false
+        hotZone.backgroundColor = .clear
+        hotZone.hasShadow = false
+        hotZone.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        let catcher = HotZoneView()
+        catcher.margin = NotchGeometry.hoverMargin
+        catcher.hardwareNotch = geometry.hasHardwareNotch
+        catcher.onPointer = { [weak self] in self?.wake() }
+        catcher.onDrag = { [weak self] in self?.dragArrived() }
+        hotZone.contentView = catcher
+        hotZone.orderFrontRegardless()
+
         // Scrolls reach us only while the pointer is over the notch (elsewhere the panel ignores the mouse).
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
             MainActor.assumeIsolated { self?.scrolled(e) ?? false } ? nil : e
-        } as Any)
-        monitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.clickedElsewhere() }
         } as Any)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.remeasure() }
@@ -112,7 +124,49 @@ final class NotchController {
         panel.setFrame(w, display: true)
     }
 
-    private func remeasure() { geometry = Self.measure(); install() }
+    private func remeasure() { geometry = Self.measure(); install(); hotZone.setFrame(geometry.hotZone, display: true) }
+
+    // MARK: Mouse watching, only while needed
+
+    /// The pointer reached the notch: start following it.
+    private func wake() {
+        if Self.debug { print("brim: pointer reached the notch") }
+        watchMouse(true)
+        sample()
+    }
+
+    private func dragArrived() {
+        hover.update(inside: true, dragging: true, at: .now)
+        apply()
+        setIgnoresMouse(false)
+        watchMouse(true)
+    }
+
+    /// Global mouse monitors cost a little for every movement anywhere on screen, so they run only
+    /// while the notch is open, about to open, or waiting for the pointer to leave.
+    private func watchMouse(_ on: Bool) {
+        if on == !liveMonitors.isEmpty { return }
+        if on {
+            let moved: (NSEvent) -> Void = { [weak self] e in
+                let type = e.type
+                MainActor.assumeIsolated { self?.sample(type) }
+            }
+            liveMonitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .leftMouseUp], handler: moved) as Any)
+            liveMonitors.append(NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .leftMouseUp]) { e in moved(e); return e } as Any)
+            liveMonitors.append(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                MainActor.assumeIsolated { self?.clickedElsewhere() }
+            } as Any)
+        } else {
+            let old = liveMonitors
+            liveMonitors = []
+            // Not from inside a monitor's own callback.
+            DispatchQueue.main.async { old.forEach(NSEvent.removeMonitor) }
+        }
+    }
+
+    private var needsMouse: Bool {
+        hover.isOpen || hover.suppressed || pending != nil || openedByShortcut || hover.nextDeadline() != nil
+    }
 
     static func measure() -> NotchGeometry {
         let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
@@ -121,28 +175,39 @@ final class NotchController {
                              menuBarHeight: screen.frame.maxY - screen.visibleFrame.maxY)
     }
 
-    /// A drag is "in flight" if the drag pasteboard changed and the button is down.
+    /// A file drag is in flight if the drag pasteboard changed since the last mouse-up and holds files.
+    /// Asking the pasteboard server is an IPC round trip, so it happens only on drag events near the notch.
     private var isDraggingFile: Bool {
-        guard NSEvent.pressedMouseButtons & 1 == 1 else { return false }
-        let c = NSPasteboard(name: .drag).changeCount
-        return c != dragChangeCount && (NSPasteboard(name: .drag).types?.contains(.fileURL) ?? false)
+        let board = NSPasteboard(name: .drag)
+        return board.changeCount != dragChangeCount && (board.types?.contains(.fileURL) ?? false)
     }
 
-    func sample() {
+    private var lastIgnores = true
+
+    func sample(_ type: NSEvent.EventType? = nil) {
         let p = NSEvent.mouseLocation
-        let dragging = isDraggingFile
-        if NSEvent.pressedMouseButtons & 1 == 0 { dragChangeCount = NSPasteboard(name: .drag).changeCount }
+        if type == .leftMouseUp { dragChangeCount = NSPasteboard(name: .drag).changeCount }
+        // Most mouse movement happens far from the notch: leave at once unless something is pending.
+        let far = p.y < geometry.open.minY - 40
+        if far && !needsMouse {
+            setIgnoresMouse(true)
+            watchMouse(false)
+            return
+        }
+        let dragging = type == .leftMouseDragged && !far && isDraggingFile
         let inside = geometry.isHot(p, isOpen: hover.isOpen)
         if openedByShortcut && inside { openedByShortcut = false }
         hover.pinned = dragging || model.dropTargeted || openedByShortcut
         if hover.update(inside: inside, dragging: dragging, at: .now) { apply() }
-        panel.ignoresMouseEvents = !geometry.isHot(p, isOpen: hover.isOpen) && !openedByShortcut
+        setIgnoresMouse(!geometry.isHot(p, isOpen: hover.isOpen) && !openedByShortcut)
         pending?.cancel()
+        pending = nil
         if let deadline = hover.nextDeadline() {
-            let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.sample() } }
+            let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.pending = nil; self?.sample() } }
             pending = work
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0.01, deadline.timeIntervalSinceNow), execute: work)
         }
+        if !needsMouse && !geometry.isHot(p, isOpen: false) { watchMouse(false) }
     }
 
     /// Two-finger swipe up closes the open notch; swipe down on the closed notch opens it at once.
@@ -160,22 +225,29 @@ final class NotchController {
         case .up where hover.isOpen:
             openedByShortcut = false
             hover.dismiss(); apply()
-            panel.ignoresMouseEvents = !geometry.isHot(NSEvent.mouseLocation, isOpen: false)
+            setIgnoresMouse(!geometry.isHot(NSEvent.mouseLocation, isOpen: false))
             return true
         case .down where !hover.isOpen:
             hover.force(at: .now); apply()
-            panel.ignoresMouseEvents = false
+            setIgnoresMouse(false)
             return true
         default:
             return false
         }
     }
 
+    /// Setting this talks to the window server, so only do it when the value changes.
+    private func setIgnoresMouse(_ ignore: Bool) {
+        guard ignore != lastIgnores else { return }
+        lastIgnores = ignore
+        panel.ignoresMouseEvents = ignore
+    }
+
     private func clickedElsewhere() {
         guard openedByShortcut else { return }
         openedByShortcut = false
         hover.dismiss(); apply()
-        panel.ignoresMouseEvents = true
+        setIgnoresMouse(true)
     }
 
     func toggleFromShortcut() {
@@ -185,14 +257,18 @@ final class NotchController {
         } else {
             hover.force(at: .now)
             openedByShortcut = true
+            watchMouse(true)
         }
         apply()
-        panel.ignoresMouseEvents = !hover.isOpen
+        setIgnoresMouse(!hover.isOpen)
     }
+
+    static let debug = ProcessInfo.processInfo.environment["BRIM_DEBUG"] != nil
 
     private func apply() {
         guard model.isOpen != hover.isOpen else { return }
         model.isOpen = hover.isOpen
+        if Self.debug { print("brim: \(hover.isOpen ? "opened" : "closed")") }
         Haptics.tap(model, hover.isOpen ? .levelChange : .alignment)
         if !hover.isOpen {
             model.dropTargeted = false
@@ -212,4 +288,48 @@ final class NotchController {
         let id = EventHotKeyID(signature: OSType(0x4252_494D), id: 1)   // 'BRIM'
         RegisterEventHotKey(UInt32(kVK_ANSI_B), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &hotKey)
     }
+}
+
+/// Watches the notch area while Brim is closed: pointer arrivals and file drags.
+final class HotZoneView: NSView {
+    var margin: CGFloat = 8
+    var hardwareNotch = true
+    var onPointer: @MainActor () -> Void = {}
+    var onDrag: @MainActor () -> Void = {}
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        registerForDraggedTypes([.fileURL])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    /// The window server only sends mouse events to pixels that aren't fully transparent. The notch
+    /// itself is painted solid black (invisible: the notch, or Brim's own pill, is black there), so
+    /// it always catches the pointer; the margin around it is nearly clear.
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.withAlphaComponent(0.01).setFill()
+        bounds.fill()
+        var core = bounds.insetBy(dx: margin, dy: 0)
+        core.origin.y = margin
+        core.size.height = bounds.height - margin
+        if !hardwareNotch { core = core.insetBy(dx: 10, dy: 0) }
+        NSColor.black.setFill()
+        NSBezierPath(roundedRect: core, xRadius: 9, yRadius: 9).fill()
+        core.origin.y += 9; core.size.height -= 9     // square top: it meets the screen edge
+        core.fill()
+    }
+
+    override func mouseEntered(with event: NSEvent) { MainActor.assumeIsolated { onPointer() } }
+    override func mouseMoved(with event: NSEvent) { MainActor.assumeIsolated { onPointer() } }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        MainActor.assumeIsolated { onDrag() }
+        return .copy
+    }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
 }

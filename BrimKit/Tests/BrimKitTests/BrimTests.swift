@@ -30,6 +30,11 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(mbp.isHot(CGPoint(x: 735, y: 957), isOpen: false))        // pinned against the top edge
     }
 
+    @Test func hotZoneCoversTheNotchAndMargin() {
+        #expect(mbp.hotZone == CGRect(x: 637.5, y: 916, width: 195, height: 40))
+        #expect(mbp.hotZone.contains(mbp.closed))
+    }
+
     @Test func openPanelStaysOnNarrowScreens() {
         let g = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 400, height: 300), safeAreaTop: 0, leftArea: nil, rightArea: nil, menuBarHeight: 24)
         #expect(g.open.minX == 0 || g.open.maxX <= 400)
