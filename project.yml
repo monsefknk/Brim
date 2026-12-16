@@ -23,6 +23,7 @@ targets:
       properties:
         CFBundleDisplayName: Brim
         LSUIElement: true
+        NSAppleEventsUsageDescription: Brim shows what Music or Spotify is playing and lets you control it from the notch.
         NSCameraUsageDescription: Brim shows a small mirror from your camera while the Mirror tab is open.
         NSCalendarsFullAccessUsageDescription: Brim shows your next meetings in the notch and reminds you before they start.
     entitlements:
@@ -30,6 +31,7 @@ targets:
       properties:
         com.apple.security.personal-information.calendars: true
         com.apple.security.device.camera: true
+        com.apple.security.automation.apple-events: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.portfolio.brim

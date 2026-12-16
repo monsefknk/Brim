@@ -8,7 +8,7 @@ public struct NotchGeometry: Equatable, Sendable {
     public var closed: CGRect
     public var hasHardwareNotch: Bool
 
-    public static let openSize = CGSize(width: 560, height: 200)
+    public static let openSize = CGSize(width: 620, height: 220)
     /// Extra margin around the closed notch that still counts as "hovering", so it's easy to hit.
     public static let hoverMargin: CGFloat = 8
 

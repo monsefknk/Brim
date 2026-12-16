@@ -336,3 +336,36 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(a.check(BatteryReading(percent: 19, pluggedIn: false, charging: false)) == 20)
     }
 }
+
+@Suite struct NowPlayingTests {
+    @Test func parsesMusicAndSpotify() {
+        let music = NowPlayingParser.parse("Clair de Lune\tDebussy\tplaying\t65.2\t302.5", player: .music)
+        #expect(music == Track(player: .music, title: "Clair de Lune", artist: "Debussy", isPlaying: true, position: 65.2, duration: 302.5))
+        let spotify = NowPlayingParser.parse("Song\tBand\tpaused\t10\t200000", player: .spotify)
+        #expect(spotify?.duration == 200 && spotify?.isPlaying == false)
+        #expect(abs((spotify?.progress ?? 0) - 0.05) < 1e-9)
+    }
+
+    @Test func decimalCommasAndEmptyAnswers() {
+        #expect(NowPlayingParser.parse("A\tB\tplaying\t12,5\t100,0", player: .music)?.position == 12.5)
+        #expect(NowPlayingParser.parse("", player: .music) == nil)
+        #expect(NowPlayingParser.parse("only\tfour\tparts\there", player: .music) == nil)
+    }
+
+    @Test func timeFormat() { #expect(NowPlayingParser.time(222.9) == "3:42") }
+}
+
+@Suite struct LoadTests {
+    @Test func cpuLoadIsTheBusyShareBetweenSamples() {
+        let a = CPUTicks(user: 1000, system: 500, idle: 8500, nice: 0)
+        let b = CPUTicks(user: 1300, system: 600, idle: 9100, nice: 0)
+        #expect(abs(CPUTicks.load(from: a, to: b) - 0.4) < 1e-12)
+        #expect(CPUTicks.load(from: b, to: b) == 0)
+        #expect(CPUTicks.load(from: b, to: a) == 0)       // counters reset: no nonsense
+    }
+
+    @Test func memoryUsed() {
+        let m = MemoryLoad.used(appPages: 300_000, wiredPages: 150_000, compressedPages: 50_000, pageSize: 16_384, physical: 16 << 30)
+        #expect(abs(m - 0.4768) < 0.001)
+    }
+}

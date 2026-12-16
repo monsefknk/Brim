@@ -119,6 +119,15 @@ struct NotchView: View {
                 Spacer()
                 if let b = model.battery { BatteryBadge(reading: b) }
             }
+            HStack(alignment: .top, spacing: 14) {
+                Group { tabContent }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
+                GlanceColumn(model: model).frame(width: 158)
+            }
+        }
+    }
+
+    @ViewBuilder private var tabContent: some View {
             switch model.tab {
             case .focus: FocusPane(model: model)
             case .shelf: ShelfPane(model: model, scrolls: fixedExpansion == nil)
@@ -126,7 +135,6 @@ struct NotchView: View {
             case .notes: NotesPane(model: model, editable: fixedExpansion == nil)
             case .mirror: MirrorPane(model: model, live: fixedExpansion == nil)
             }
-        }
     }
 }
 
@@ -180,7 +188,7 @@ struct FocusPane: View {
     var model: BrimModel
     var body: some View {
         let t = model.timer, now = model.now
-        HStack(spacing: 22) {
+        HStack(spacing: 18) {
             ZStack {
                 Circle().stroke(.white.opacity(0.1), lineWidth: 6)
                 Circle().trim(from: 0, to: t.progress(at: now))
@@ -189,7 +197,7 @@ struct FocusPane: View {
                 Text(FocusTimer.clock(t.remaining(at: now)))
                     .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
             }
-            .frame(width: 104, height: 104)
+            .frame(width: 100, height: 100)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(t.phase.title), \(FocusTimer.clock(t.remaining(at: now))) left")
 
@@ -204,11 +212,11 @@ struct FocusPane: View {
                 HStack(spacing: 8) {
                     Button(t.isRunning ? "Pause" : (t.isIdle ? "Start" : "Resume"), systemImage: t.isRunning ? "pause.fill" : "play.fill") { model.toggleTimer() }
                         .buttonStyle(.borderedProminent)
-                    Button("Skip", systemImage: "forward.end.fill") { model.skip() }
-                    Button("Reset", systemImage: "arrow.counterclockwise") { model.reset() }.disabled(t.isIdle)
+                    Button("Skip", systemImage: "forward.end.fill") { model.skip() }.labelStyle(.iconOnly).help("Skip to the next phase")
+                    Button("Reset", systemImage: "arrow.counterclockwise") { model.reset() }.labelStyle(.iconOnly).disabled(t.isIdle).help("Reset")
                 }
                 .controlSize(.regular)
-                Text("The line under the notch fills as the session runs.").font(.caption).foregroundStyle(.tertiary)
+                Text("The line under the notch fills as the session runs.").font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
@@ -230,9 +238,9 @@ struct ShelfPane: View {
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 let tiles = HStack(spacing: 12) {
-                    ForEach(model.shelf.items) { item in ShelfTile(item: item) { model.shelf.remove(item.path) } }
+                    ForEach(scrolls ? model.shelf.items : Array(model.shelf.items.prefix(3))) { item in ShelfTile(item: item) { model.shelf.remove(item.path) } }
                 }
-                if scrolls { ScrollView(.horizontal, showsIndicators: false) { tiles } } else { tiles.frame(maxWidth: .infinity, alignment: .leading) }
+                if scrolls { ScrollView(.horizontal, showsIndicators: false) { tiles } } else { tiles.frame(maxWidth: .infinity, alignment: .leading).clipped() }
                 HStack {
                     Text(model.shelf.summary).font(.caption).foregroundStyle(.secondary)
                     Spacer()
@@ -415,11 +423,11 @@ struct MirrorPane: View {
                     ProgressView().controlSize(.small)
                 }
             }
-            .frame(width: 236, height: 133)
+            .frame(width: 208, height: 117)
             .clipShape(.rect(cornerRadius: 16))
             VStack(alignment: .leading, spacing: 6) {
                 Text("Mirror").font(.title3.weight(.semibold))
-                Text("Check your hair before the call. The camera turns off the moment the notch closes or you switch tabs.")
+                Text("Camera stops when the notch closes.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if model.cameraAccess == .denied {
                     Button("Open Camera Settings") {
@@ -448,4 +456,124 @@ struct CameraPreview: NSViewRepresentable {
         return view
     }
     func updateNSView(_ nsView: NSView, context: Context) {}
+}
+
+/// The right-hand column of the open notch: the date and week, what's playing, and how busy the Mac is.
+struct GlanceColumn: View {
+    var model: BrimModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            WeekStrip(today: model.now)
+            Group {
+                if let track = model.track {
+                    VStack(alignment: .leading, spacing: 10) {
+                        NowPlayingCard(model: model, track: track)
+                        if let next = model.upcoming.first {
+                            HStack(spacing: 6) {
+                                RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: next.colorHex ?? "66DB9E")).frame(width: 3, height: 22)
+                                VStack(alignment: .leading, spacing: 0) {
+                                    Text(next.title).font(.caption.weight(.medium)).lineLimit(1)
+                                    Text(Agenda.relative(next, at: model.now)).font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                            .contentShape(.rect)
+                            .onTapGesture { model.tab = .next }
+                        }
+                    }
+                } else if let next = model.upcoming.first {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(next.title, systemImage: "calendar").font(.caption.weight(.medium)).lineLimit(1)
+                        Text(Agenda.relative(next, at: model.now)).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .onTapGesture { model.tab = .next }
+                } else {
+                    Label("Nothing playing", systemImage: "music.note").font(.caption).foregroundStyle(.tertiary)
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            HStack(spacing: 10) {
+                LoadBar(label: "CPU", value: model.cpu)
+                LoadBar(label: "Mem", value: model.memory)
+            }
+        }
+    }
+}
+
+struct WeekStrip: View {
+    var today: Date
+    var body: some View {
+        let cal = Calendar.current
+        let start = cal.dateInterval(of: .weekOfYear, for: today)?.start ?? today
+        let days = (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+        HStack(spacing: 0) {
+            ForEach(days, id: \.self) { day in
+                let isToday = cal.isDate(day, inSameDayAs: today)
+                VStack(spacing: 2) {
+                    Text(day, format: .dateTime.weekday(.narrow)).font(.system(size: 9, weight: .medium)).foregroundStyle(.tertiary)
+                    Text(day, format: .dateTime.day())
+                        .font(.system(size: 11, weight: isToday ? .bold : .regular).monospacedDigit())
+                        .foregroundStyle(isToday ? .black : .secondary)
+                        .frame(width: 20, height: 20)
+                        .background(isToday ? Color.accentColor : .clear, in: .circle)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(today, format: .dateTime.weekday(.wide).day().month(.wide)))
+    }
+}
+
+struct NowPlayingCard: View {
+    var model: BrimModel
+    var track: Track
+    var body: some View {
+        let position = model.trackPosition(at: model.now)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: track.isPlaying ? "waveform" : "music.note")
+                    .font(.caption).foregroundStyle(Color.accentColor)
+                    .symbolEffect(.variableColor.iterative, isActive: track.isPlaying)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(track.title).font(.caption.weight(.semibold)).lineLimit(1)
+                    Text(track.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            HStack(spacing: 10) {
+                Button { model.control("previous track") } label: { Image(systemName: "backward.fill") }.accessibilityLabel("Previous track")
+                Button { model.control("playpause") } label: { Image(systemName: track.isPlaying ? "pause.fill" : "play.fill") }
+                    .accessibilityLabel(track.isPlaying ? "Pause" : "Play")
+                Button { model.control("next track") } label: { Image(systemName: "forward.fill") }.accessibilityLabel("Next track")
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.12))
+                        Capsule().fill(.white.opacity(0.7)).frame(width: g.size.width * (track.duration > 0 ? position / track.duration : 0))
+                    }
+                    .frame(height: 3).frame(maxHeight: .infinity)
+                }
+                .help("\(NowPlayingParser.time(position)) / \(NowPlayingParser.time(track.duration))")
+            }
+            .frame(height: 14)
+            .buttonStyle(.plain)
+            .font(.system(size: 11))
+        }
+    }
+}
+
+struct LoadBar: View {
+    var label: String
+    var value: Double
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(label).font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary).fixedSize()
+            GeometryReader { g in
+                Capsule().fill(.white.opacity(0.1))
+                Capsule().fill(value > 0.85 ? Color.orange : Color.accentColor.opacity(0.85)).frame(width: max(3, g.size.width * value))
+            }
+            .frame(height: 4)
+            Text(value, format: .percent.precision(.fractionLength(0))).font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary).fixedSize()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label) \(Int(value * 100)) percent")
+    }
 }

@@ -12,7 +12,7 @@ final class BrimModel {
     enum CameraAccess { case unknown, granted, denied, missing }
     enum CalendarAccess { case off, granted, denied }
 
-    var isOpen = false { didSet { updateCamera() } }
+    var isOpen = false { didSet { updateCamera(); if isOpen && !oldValue { refreshTrack() } } }
     var tab: Tab = .focus { didSet { updateCamera() } }
     var timer = FocusTimer() { didSet { save() } }
     var shelf = Shelf() { didSet { save() } }
@@ -34,6 +34,11 @@ final class BrimModel {
     var battery: BatteryReading?
     var cameraAccess = CameraAccess.unknown
     @ObservationIgnored let camera = Camera()
+    var track: Track?
+    private var trackFetchedAt = Date.now
+    var cpu = 0.0
+    var memory = 0.0
+    private var lastTicks: CPUTicks?
     var calendarAccess = CalendarAccess.off
     var events: [AgendaEvent] = []
 
@@ -81,6 +86,10 @@ final class BrimModel {
         }
         let halfSeconds = Int(now.timeIntervalSinceReferenceDate * 2)
         if halfSeconds % 10 == 0 || battery == nil { checkPower() }
+        if halfSeconds % 4 == 0 {
+            sampleLoad()
+            if isOpen { refreshTrack() }
+        }
         // The battery level rests beside the notch when nothing else is showing there.
         if batteryInNotch, !timer.isRunning, let b = battery {
             queue.post(Peek(key: "battery", symbol: b.symbol, text: "\(b.percent)%", priority: .ambient, duration: nil))
@@ -176,6 +185,59 @@ final class BrimModel {
         if let mark = batteryAlerts.check(reading) {
             post(Peek(key: "lowBattery", symbol: "battery.25percent", text: "Battery \(mark)%", priority: .alert, duration: 6))
             Haptics.tap(self, .generic)
+        }
+    }
+
+    // MARK: Now playing (AppleScript, only to players that are already running)
+
+    /// Where the track is now, moving between the 2-second refreshes while it plays.
+    func trackPosition(at now: Date) -> Double {
+        guard let t = track else { return 0 }
+        return t.isPlaying ? min(t.duration, t.position + now.timeIntervalSince(trackFetchedAt)) : t.position
+    }
+
+    func refreshTrack() {
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        var found: [Track] = []
+        for player in [Track.Player.spotify, .music] where running.contains(player.bundleID) {
+            var error: NSDictionary?
+            if let out = NSAppleScript(source: NowPlayingParser.script(for: player))?.executeAndReturnError(&error).stringValue,
+               let t = NowPlayingParser.parse(out, player: player) { found.append(t) }
+        }
+        track = found.first(where: \.isPlaying) ?? found.first
+        trackFetchedAt = .now
+    }
+
+    func control(_ command: String) {
+        guard let player = track?.player else { return }
+        var error: NSDictionary?
+        NSAppleScript(source: "tell application \"\(player.rawValue)\" to \(command)")?.executeAndReturnError(&error)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { MainActor.assumeIsolated { self.refreshTrack() } }
+    }
+
+    // MARK: System load (Mach host statistics, public and permission-free)
+
+    private func sampleLoad() {
+        var info = host_cpu_load_info()
+        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.stride / MemoryLayout<integer_t>.stride)
+        let ok = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count) }
+        }
+        if ok == KERN_SUCCESS {
+            let t = info.cpu_ticks
+            let ticks = CPUTicks(user: UInt64(t.0), system: UInt64(t.1), idle: UInt64(t.2), nice: UInt64(t.3))
+            if let last = lastTicks { cpu = CPUTicks.load(from: last, to: ticks) }
+            lastTicks = ticks
+        }
+        var vm = vm_statistics64()
+        var vmCount = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.stride / MemoryLayout<integer_t>.stride)
+        let vmOK = withUnsafeMutablePointer(to: &vm) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(vmCount)) { host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &vmCount) }
+        }
+        if vmOK == KERN_SUCCESS {
+            let app = UInt64(vm.internal_page_count) - min(UInt64(vm.internal_page_count), UInt64(vm.purgeable_count))
+            memory = MemoryLoad.used(appPages: app, wiredPages: UInt64(vm.wire_count), compressedPages: UInt64(vm.compressor_page_count),
+                                     pageSize: UInt64(sysconf(Int32(_SC_PAGESIZE))), physical: ProcessInfo.processInfo.physicalMemory)
         }
     }
 

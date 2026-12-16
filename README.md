@@ -36,6 +36,11 @@ as it opens; swipe up with two fingers to put it away.
   the event has a Zoom, Meet, Teams, Webex or FaceTime link. A reminder peeks out 10, 5 and 1 minutes
   before.
 - **Notes**: a scratchpad in the notch, saved as you type.
+- **Glance column**: beside every tab, on the right. It has this week with today marked, **Now
+  Playing** from Music or Spotify (title, artist, progress, previous/play/next), your next meeting, and
+  live **CPU and memory** bars. Brim asks a player over AppleScript only if it's already running, so it
+  never launches one, and macOS asks once for permission. CPU and memory come from Mach host
+  statistics, which need no permission.
 - **Mirror**: a small, mirrored camera preview for checking yourself before a call. The camera runs
   only while the Mirror tab is on screen, and stops the moment the notch closes or you switch tabs.
 - **Battery**: the percentage sits beside the notch when nothing else is showing, and in the open
@@ -66,6 +71,11 @@ as it opens; swipe up with two fingers to put it away.
 - **The shape** is one outline: a flare into the screen edge, straight sides, and rounded bottom
   corners. The same outline draws the panel, and `trace(fraction)` gives the progress line by arc
   length. The tests check that length against the exact geometry.
+- **CPU load** is the busy share of the ticks between two samples. The counters are cumulative, so a
+  single sample would only give the average since boot. **Memory** is counted the way Activity
+  Monitor's "Memory Used" is: app memory, wired and compressed.
+- **Now Playing** parses one tab-separated line per player. Spotify reports milliseconds and Music
+  seconds, and AppleScript writes numbers with the user's decimal comma. All of that is tested.
 - **Swipes** are read from scroll events, once per gesture. Momentum is ignored, and "natural
   scrolling" is undone with `isDirectionInvertedFromDevice`, so "up" always means your fingers moved
   up. Mouse wheels work too.
@@ -74,7 +84,7 @@ as it opens; swipe up with two fingers to put it away.
 - **Peeks** start their clock only when shown. A charging peek hidden behind "Focus done" still gets
   its full three seconds afterwards.
 
-All of this logic is in `BrimKit`, as pure value types with injected time. **37 tests**:
+All of this logic is in `BrimKit`, as pure value types with injected time. **42 tests**:
 
 ```bash
 cd BrimKit && swift test

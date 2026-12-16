@@ -44,15 +44,16 @@ enum Snapshots {
             ]
         }
         let battery = BatteryReading(percent: 82, pluggedIn: false, charging: false, minutesToEmpty: 263)
-        for m in [running, focusOpen, nextUp] { m.battery = battery }
+        let song = Track(player: .music, title: "Gymnopédie No. 1", artist: "Erik Satie", isPlaying: false, position: 74, duration: 187)
         let batteryPeek = model { m in m.battery = battery; m.peek = Peek(key: "battery", symbol: battery.symbol, text: "82%", priority: .ambient, duration: nil) }
-        let mirror = model { m in m.battery = battery; m.tab = .mirror; m.timer = timer }
+        let mirror = model { m in m.battery = battery; m.tab = .mirror; m.timer = timer; m.track = song; m.cpu = 0.23; m.memory = 0.61 }
         let meetingPeek = model { m in m.peek = Peek(key: "meeting", symbol: "video.fill", text: "Standup · 5 min", priority: .info) }
         let notes = model { m in
             m.timer = timer; m.tab = .notes
             m.notes = "Call the bank before 4\nIdeas: notch swipe to close ✓, calendar join button ✓\nBuy coffee beans"
         }
 
+        for m in [running, focusOpen, nextUp, shelf, notes] { m.battery = battery; m.track = song; m.cpu = 0.23; m.memory = 0.61; m.calendarAccess = .granted; m.events = nextUp.events }
         save(scene(running, e: 0, crop: 120), dir.appending(path: "closed-timer.png"))
         save(scene(charging, e: 0, crop: 120), dir.appending(path: "closed-charging.png"))
         save(scene(focusOpen, e: 1, crop: 260), dir.appending(path: "open-focus.png"))
