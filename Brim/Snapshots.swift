@@ -1,0 +1,90 @@
+import AppKit
+import BrimKit
+import SwiftUI
+
+/// Renders README images: the notch on a mock desktop (wallpaper + menu bar), with fixed state.
+@MainActor
+enum Snapshots {
+    static let screenW: CGFloat = 1470, notch = CGSize(width: 179, height: 32)
+
+    static func render(to dir: URL) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+        func model(_ setup: (BrimModel) -> Void) -> BrimModel {
+            let m = BrimModel(restore: false)
+            m.now = base
+            setup(m)
+            return m
+        }
+        // Two sessions already done, the third 9 min 18 s in.
+        var t = FocusTimer(), x = base.addingTimeInterval(-3 * 3600)
+        for _ in 0..<2 { t.start(at: x); x += t.length; _ = t.tick(at: x); t.skip(at: x) }
+        t.start(at: base.addingTimeInterval(-9 * 60 - 18))
+        let timer = t
+
+        let running = model { m in
+            m.timer = timer
+            m.peek = Peek(key: "timer", symbol: "timer", text: FocusTimer.clock(timer.remaining(at: base)), priority: .ambient, duration: nil)
+        }
+        let charging = model { m in m.peek = Peek(key: "power", symbol: "bolt.fill", text: "82%") }
+        let shelf = model { m in
+            m.shelf.add(["Quarterly report.pdf", "Hero image.png", "Invoice 0142.pdf", "Notes.md", "Logo final v3.svg"].map { URL(fileURLWithPath: "/tmp/brim-demo/" + $0) })
+            m.tab = .shelf
+            m.timer = timer
+        }
+        let focusOpen = model { m in m.timer = timer; m.tab = .focus }
+
+        save(scene(running, e: 0, crop: 120), dir.appending(path: "closed-timer.png"))
+        save(scene(charging, e: 0, crop: 120), dir.appending(path: "closed-charging.png"))
+        save(scene(focusOpen, e: 1, crop: 260), dir.appending(path: "open-focus.png"))
+        save(scene(shelf, e: 1, crop: 260), dir.appending(path: "open-shelf.png"))
+
+        // Frames for the open/close GIF.
+        let frames = dir.appending(path: "frames")
+        try? FileManager.default.createDirectory(at: frames, withIntermediateDirectories: true)
+        let n = 24
+        for i in 0...n {
+            let t = Double(i) / Double(n)
+            let eased = 1 - pow(2, -9 * t) * cos(t * 7.5)          // spring-like overshoot
+            save(scene(focusOpen, e: max(0, CGFloat(eased)), crop: 260), frames.appending(path: String(format: "f%03d.png", i)))
+        }
+    }
+
+    static func scene(_ m: BrimModel, e: CGFloat, crop: CGFloat) -> some View {
+        let window = CGSize(width: NotchGeometry.openSize.width, height: NotchGeometry.openSize.height + 20)
+        return ZStack(alignment: .top) {
+            LinearGradient(colors: [Color(red: 0.16, green: 0.22, blue: 0.42), Color(red: 0.55, green: 0.38, blue: 0.62), Color(red: 0.95, green: 0.62, blue: 0.48)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            // Menu bar.
+            HStack(spacing: 18) {
+                Image(systemName: "applelogo").font(.system(size: 13, weight: .semibold))
+                Text("Finder").fontWeight(.bold)
+                Text("File"); Text("Edit"); Text("View"); Text("Go")
+                Spacer()
+                Image(systemName: "wifi"); Image(systemName: "battery.75percent")
+                Text("Tue 10:41")
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .frame(height: notch.height)
+            .background(.black.opacity(0.18))
+            NotchView(model: m, layout: NotchLayout(window: window, notch: notch, notchCenterX: window.width / 2), fixedExpansion: e)
+                .frame(width: window.width, height: window.height)
+        }
+        .frame(width: 900, height: crop, alignment: .top)
+        .clipped()
+        .tint(Color(red: 0.40, green: 0.86, blue: 0.62))
+        .accentColor(Color(red: 0.40, green: 0.86, blue: 0.62))
+    }
+
+    static func save(_ view: some View, _ url: URL) {
+        let r = ImageRenderer(content: view)
+        r.scale = 2
+        guard let cg = r.cgImage else { print("render failed \(url.lastPathComponent)"); return }
+        let rep = NSBitmapImageRep(cgImage: cg)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        print("wrote \(url.lastPathComponent)")
+    }
+}

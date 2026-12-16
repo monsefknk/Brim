@@ -1,0 +1,53 @@
+import CoreGraphics
+
+/// Where the notch is and how big Brim's surfaces are, from public screen metrics only.
+/// Coordinates are AppKit screen coordinates (origin bottom-left, y up).
+public struct NotchGeometry: Equatable, Sendable {
+    public var screen: CGRect
+    /// The hardware notch, or a menu-bar-height pill at the top centre on screens without one.
+    public var closed: CGRect
+    public var hasHardwareNotch: Bool
+
+    public static let openSize = CGSize(width: 560, height: 200)
+    /// Extra margin around the closed notch that still counts as "hovering", so it's easy to hit.
+    public static let hoverMargin: CGFloat = 8
+
+    /// - Parameters:
+    ///   - safeAreaTop: `NSScreen.safeAreaInsets.top` (0 on screens without a notch).
+    ///   - leftArea / rightArea: widths of `auxiliaryTopLeftArea` / `auxiliaryTopRightArea`, if any.
+    ///   - menuBarHeight: `frame.maxY - visibleFrame.maxY`.
+    public init(screen: CGRect, safeAreaTop: CGFloat, leftArea: CGFloat?, rightArea: CGFloat?, menuBarHeight: CGFloat) {
+        self.screen = screen
+        if safeAreaTop > 0, let l = leftArea, let r = rightArea {
+            let width = screen.width - l - r
+            closed = CGRect(x: screen.minX + l, y: screen.maxY - safeAreaTop, width: width, height: safeAreaTop)
+            hasHardwareNotch = true
+        } else {
+            let h = max(menuBarHeight, 24), w: CGFloat = 180
+            closed = CGRect(x: screen.midX - w / 2, y: screen.maxY - h, width: w, height: h)
+            hasHardwareNotch = false
+        }
+    }
+
+    /// The expanded panel, hanging from the top edge and centred on the notch, kept on screen.
+    public var open: CGRect {
+        let s = Self.openSize
+        var x = closed.midX - s.width / 2
+        x = min(max(x, screen.minX), screen.maxX - s.width)
+        return CGRect(x: x, y: screen.maxY - s.height, width: s.width, height: s.height)
+    }
+
+    /// The window: big enough for the open state. It ignores the mouse except where `isHot` says.
+    public var window: CGRect { open }
+
+    /// Whether a mouse position should open (or keep open) the notch.
+    public func isHot(_ p: CGPoint, isOpen: Bool) -> Bool {
+        let zone = isOpen ? open : closed.insetBy(dx: -Self.hoverMargin, dy: -Self.hoverMargin)
+        // Points above the screen top (cursor pinned to the edge) count as inside horizontally.
+        return p.x >= zone.minX && p.x <= zone.maxX && p.y >= zone.minY && p.y <= screen.maxY + 1
+    }
+
+    /// Width available beside the notch for a peek, on each side ("wings").
+    public static let wingWidth: CGFloat = 76
+    public var peekRect: CGRect { closed.insetBy(dx: -Self.wingWidth, dy: 0) }
+}

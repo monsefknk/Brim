@@ -1,0 +1,40 @@
+name: Brim
+options:
+  bundleIdPrefix: dev.portfolio
+  deploymentTarget:
+    macOS: "14.0"
+packages:
+  BrimKit:
+    path: BrimKit
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Brim:
+    type: application
+    platform: macOS
+    sources: [Brim]
+    dependencies:
+      - package: BrimKit
+    info:
+      path: Brim/Info.plist
+      properties:
+        CFBundleDisplayName: Brim
+        LSUIElement: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.portfolio.brim
+        GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+schemes:
+  Brim:
+    build:
+      targets:
+        Brim: all
+    test:
+      targets:
+        - package: BrimKit/BrimKitTests
