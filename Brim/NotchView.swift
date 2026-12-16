@@ -117,6 +117,10 @@ struct NotchView: View {
                         .buttonStyle(TabStyle(selected: model.tab == tab))
                 }
                 Spacer()
+                if let a = model.awake {
+                    Image(systemName: "cup.and.saucer.fill").font(.caption).foregroundStyle(Color.accentColor)
+                        .help(a.label(at: model.now)).accessibilityLabel(a.label(at: model.now))
+                }
                 if let b = model.battery { BatteryBadge(reading: b) }
             }
             HStack(alignment: .top, spacing: 14) {
@@ -134,6 +138,7 @@ struct NotchView: View {
             case .next: NextUpPane(model: model)
             case .notes: NotesPane(model: model, editable: fixedExpansion == nil)
             case .mirror: MirrorPane(model: model, live: fixedExpansion == nil)
+            case .tools: ToolsPane(model: model)
             }
     }
 }
@@ -164,8 +169,8 @@ struct TabStyle: ButtonStyle {
     var selected: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .padding(.horizontal, 10).padding(.vertical, 5)
+            .font(.system(size: 11.5, weight: .semibold))
+            .padding(.horizontal, 8).padding(.vertical, 5)
             .background(selected ? .white.opacity(0.16) : .clear, in: .capsule)
             .foregroundStyle(selected ? .white : .white.opacity(0.55))
             .opacity(configuration.isPressed ? 0.7 : 1)
@@ -396,8 +401,9 @@ struct BatteryBadge: View {
         }
         .font(.caption.weight(.medium))
         .foregroundStyle(.secondary)
+        .help(reading.explanation)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Battery \(reading.percent) percent\(reading.pluggedIn ? ", plugged in" : "")")
+        .accessibilityLabel("Battery \(reading.percent) percent. \(reading.explanation)")
     }
 }
 
@@ -575,5 +581,83 @@ struct LoadBar: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label) \(Int(value * 100)) percent")
+    }
+}
+
+struct ToolsPane: View {
+    var model: BrimModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                awakeTile
+                ToolTile(symbol: "eyedropper.halffull", title: "Pick Colour", detail: "Copies the hex") { model.pickColor() }
+                ToolTile(symbol: "camera.viewfinder", title: "Screenshot", detail: "Area to clipboard") { model.screenshot() }
+            }
+            if model.swatches.swatches.isEmpty {
+                Text("Picked colours appear here. Click one to copy its hex code.").font(.caption).foregroundStyle(.tertiary)
+            } else {
+                HStack(spacing: 8) {
+                    ForEach(model.swatches.swatches, id: \.self) { sw in
+                        Button { model.copy(sw.hex); model.post(Peek(key: "color", symbol: "doc.on.doc", text: "\(sw.hex) copied", duration: 2)) } label: {
+                            Circle()
+                                .fill(Color(red: Double(sw.r) / 255, green: Double(sw.g) / 255, blue: Double(sw.b) / 255))
+                                .frame(width: 30, height: 30)
+                                .overlay(Circle().strokeBorder(.white.opacity(0.15)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(sw.hex) · \(sw.rgb)")
+                        .accessibilityLabel("Copy \(sw.hex)")
+                        .contextMenu {
+                            Button("Copy Hex") { model.copy(sw.hex) }
+                            Button("Copy RGB") { model.copy(sw.rgb) }
+                        }
+                    }
+                    Spacer()
+                    Button("Clear") { model.swatches.clear() }.buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var awakeTile: some View {
+        Menu {
+            if model.awake != nil { Button("Allow Sleep") { model.stopAwake() }; Divider() }
+            Button("30 Minutes") { model.startAwake(minutes: 30) }
+            Button("1 Hour") { model.startAwake(minutes: 60) }
+            Button("2 Hours") { model.startAwake(minutes: 120) }
+            Button("Until I Turn It Off") { model.startAwake(minutes: nil) }
+        } label: {
+            ToolTileLabel(symbol: model.awake == nil ? "cup.and.saucer" : "cup.and.saucer.fill",
+                          title: "Keep Awake", detail: model.awake?.label(at: model.now).replacingOccurrences(of: "Awake · ", with: "") ?? "Off",
+                          active: model.awake != nil)
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .fixedSize()
+    }
+}
+
+struct ToolTile: View {
+    var symbol: String, title: String, detail: String
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) { ToolTileLabel(symbol: symbol, title: title, detail: detail, active: false) }.buttonStyle(.plain)
+    }
+}
+
+struct ToolTileLabel: View {
+    var symbol: String, title: String, detail: String, active: Bool
+    @State private var hovering = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Image(systemName: symbol).font(.system(size: 16, weight: .medium)).foregroundStyle(active ? Color.accentColor : .white)
+            Text(title).font(.caption.weight(.semibold))
+            Text(detail).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(width: 104, height: 70, alignment: .topLeading)
+        .padding(.leading, 10).padding(.top, 9)
+        .frame(width: 112, height: 78, alignment: .topLeading)
+        .background(.white.opacity(active ? 0.14 : hovering ? 0.11 : 0.07), in: .rect(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(active ? Color.accentColor.opacity(0.6) : .clear))
+        .onHover { hovering = $0 }
     }
 }

@@ -47,6 +47,14 @@ enum Snapshots {
         let song = Track(player: .music, title: "Gymnopédie No. 1", artist: "Erik Satie", isPlaying: false, position: 74, duration: 187)
         let batteryPeek = model { m in m.battery = battery; m.peek = Peek(key: "battery", symbol: battery.symbol, text: "82%", priority: .ambient, duration: nil) }
         let mirror = model { m in m.battery = battery; m.tab = .mirror; m.timer = timer; m.track = song; m.cpu = 0.23; m.memory = 0.61 }
+        let tools = model { m in
+            m.battery = battery; m.track = song; m.cpu = 0.23; m.memory = 0.61; m.tab = .tools; m.timer = timer
+            m.awake = AwakeSession(until: base.addingTimeInterval(42 * 60))
+            for hex in ["0A84FF", "FF9F0A", "1E1E2E", "F4E9D8", "66DB9E"] {
+                let v = UInt32(hex, radix: 16)!
+                m.swatches.add(Swatch(r: UInt8(v >> 16), g: UInt8((v >> 8) & 0xFF), b: UInt8(v & 0xFF)))
+            }
+        }
         let meetingPeek = model { m in m.peek = Peek(key: "meeting", symbol: "video.fill", text: "Standup · 5 min", priority: .info) }
         let notes = model { m in
             m.timer = timer; m.tab = .notes
@@ -62,6 +70,7 @@ enum Snapshots {
         save(scene(notes, e: 1, crop: 260), dir.appending(path: "open-notes.png"))
         save(scene(meetingPeek, e: 0, crop: 120), dir.appending(path: "closed-meeting.png"))
         save(scene(batteryPeek, e: 0, crop: 120), dir.appending(path: "closed-battery.png"))
+        save(scene(tools, e: 1, crop: 260), dir.appending(path: "open-tools.png"))
         save(scene(mirror, e: 1, crop: 260), dir.appending(path: "open-mirror.png"))
 
         // Frames for the open/close GIF.

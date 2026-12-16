@@ -28,7 +28,8 @@ public struct BatteryReading: Equatable, Sendable {
 
     /// An SF Symbol that matches the level, with a bolt while charging.
     public var symbol: String {
-        if charging || (pluggedIn && percent < 100) { return "battery.100percent.bolt" }
+        if charging { return "battery.100percent.bolt" }
+        if pluggedIn { return "powerplug.fill" }
         switch percent {
         case 88...: return "battery.100percent"
         case 63..<88: return "battery.75percent"
@@ -38,14 +39,23 @@ public struct BatteryReading: Equatable, Sendable {
         }
     }
 
-    /// "2:15 left", "Full in 0:40", "Charged", "Not charging", or nil while there's no estimate.
+    /// "2:15 left", "Full in 0:40", "Charging", "Charged", or "On hold" when the charger is connected
+    /// but macOS is holding the level (Optimized Battery Charging or a charge limit). nil while
+    /// running on battery without an estimate yet.
     public var detail: String? {
-        if pluggedIn {
-            if percent >= 100 { return "Charged" }
-            if !charging { return "Not charging" }
-            return minutesToFull.map { "Full in " + Self.hm($0) }
-        }
+        if charging { return minutesToFull.map { "Full in " + Self.hm($0) } ?? "Charging" }
+        if pluggedIn { return percent >= 100 ? "Charged" : "On hold" }
         return minutesToEmpty.map { Self.hm($0) + " left" }
+    }
+
+    /// A longer explanation for tooltips and VoiceOver.
+    public var explanation: String {
+        if charging { return "Charging" + (minutesToFull.map { ", full in " + Self.hm($0) } ?? "") }
+        if pluggedIn {
+            return percent >= 100 ? "Plugged in and fully charged"
+                : "Plugged in. macOS is holding the charge at \(percent)% (Optimized Battery Charging or a charge limit), so it's running on power without charging."
+        }
+        return "On battery" + (minutesToEmpty.map { ", about " + Self.hm($0) + " left" } ?? "")
     }
 
     static func hm(_ minutes: Int) -> String { String(format: "%d:%02d", minutes / 60, minutes % 60) }

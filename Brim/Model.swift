@@ -3,12 +3,13 @@ import AVFoundation
 import BrimKit
 import EventKit
 import IOKit.ps
+import IOKit.pwr_mgt
 import Observation
 import ServiceManagement
 
 @MainActor @Observable
 final class BrimModel {
-    enum Tab: String, CaseIterable { case focus = "Focus", shelf = "Shelf", next = "Next up", notes = "Notes", mirror = "Mirror" }
+    enum Tab: String, CaseIterable { case focus = "Focus", shelf = "Shelf", next = "Next up", notes = "Notes", mirror = "Mirror", tools = "Tools" }
     enum CameraAccess { case unknown, granted, denied, missing }
     enum CalendarAccess { case off, granted, denied }
 
@@ -34,6 +35,9 @@ final class BrimModel {
     var battery: BatteryReading?
     var cameraAccess = CameraAccess.unknown
     @ObservationIgnored let camera = Camera()
+    var swatches = SwatchHistory() { didSet { defaults.set(try? JSONEncoder().encode(swatches), forKey: "swatches") } }
+    var awake: AwakeSession?
+    private var awakeAssertion: IOPMAssertionID = 0
     var track: Track?
     private var trackFetchedAt = Date.now
     var cpu = 0.0
@@ -58,6 +62,7 @@ final class BrimModel {
         if defaults.object(forKey: "haptics") != nil { haptics = defaults.bool(forKey: "haptics") }
         let minutes = defaults.integer(forKey: "focusMinutes")
         if minutes > 0 { focusMinutes = minutes }
+        if let d = defaults.data(forKey: "swatches"), let h = try? JSONDecoder().decode(SwatchHistory.self, from: d) { swatches = h }
         if defaults.object(forKey: "batteryInNotch") != nil { batteryInNotch = defaults.bool(forKey: "batteryInNotch") }
         shelf.prune()
         if defaults.bool(forKey: "calendar"), EKEventStore.authorizationStatus(for: .event) == .fullAccess { calendarAccess = .granted }
@@ -98,6 +103,10 @@ final class BrimModel {
         }
         if now.timeIntervalSince(lastEventLoad) > 60 { loadEvents() }
         remindMeetings()
+        if let a = awake, !a.isActive(at: now) {
+            stopAwake()
+            post(Peek(key: "awake", symbol: "moon.zzz.fill", text: "Sleep allowed", duration: 3))
+        }
         peek = queue.current(at: now)
     }
 
@@ -239,6 +248,62 @@ final class BrimModel {
             memory = MemoryLoad.used(appPages: app, wiredPages: UInt64(vm.wire_count), compressedPages: UInt64(vm.compressor_page_count),
                                      pageSize: UInt64(sysconf(Int32(_SC_PAGESIZE))), physical: ProcessInfo.processInfo.physicalMemory)
         }
+    }
+
+    // MARK: Tools
+
+    /// Keeps the display (and so the Mac) awake with a public power-management assertion.
+    func startAwake(minutes: Int?) {
+        stopAwake()
+        var id: IOPMAssertionID = 0
+        let result = IOPMAssertionCreateWithName("PreventUserIdleDisplaySleep" as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn),
+                                                 "Brim: Keep Awake" as CFString, &id)
+        guard result == kIOReturnSuccess else { return }
+        awakeAssertion = id
+        let session = AwakeSession(until: minutes.map { Date.now.addingTimeInterval(TimeInterval($0 * 60)) })
+        awake = session
+        post(Peek(key: "awake", symbol: "cup.and.saucer.fill", text: session.label(at: .now), duration: 3))
+    }
+
+    func stopAwake() {
+        if awakeAssertion != 0 { IOPMAssertionRelease(awakeAssertion); awakeAssertion = 0 }
+        awake = nil
+    }
+
+    /// The system colour sampler (magnifier loupe); the hex code goes straight to the clipboard.
+    func pickColor() {
+        NSColorSampler().show { [weak self] color in
+            guard let self, let c = color?.usingColorSpace(.sRGB) else { return }
+            MainActor.assumeIsolated {
+                let swatch = Swatch(red: Double(c.redComponent), green: Double(c.greenComponent), blue: Double(c.blueComponent))
+                self.swatches.add(swatch)
+                self.copy(swatch.hex)
+                self.tab = .tools
+                self.post(Peek(key: "color", symbol: "eyedropper.full", text: "\(swatch.hex) copied", duration: 3))
+            }
+        }
+    }
+
+    /// An area screenshot straight to the clipboard, using the system's own screencapture tool.
+    func screenshot() {
+        let before = NSPasteboard.general.changeCount
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-i", "-c"]
+        p.terminationHandler = { [weak self] _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, NSPasteboard.general.changeCount != before else { return }
+                    self.post(Peek(key: "shot", symbol: "camera.viewfinder", text: "Screenshot copied", duration: 3))
+                }
+            }
+        }
+        try? p.run()
+    }
+
+    func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     // MARK: Camera

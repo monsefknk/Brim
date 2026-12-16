@@ -314,9 +314,15 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(BatteryReading(percent: 82, pluggedIn: false, charging: false).symbol == "battery.75percent")
         #expect(BatteryReading(percent: 9, pluggedIn: false, charging: false).symbol == "battery.0percent")
         #expect(BatteryReading(percent: 50, pluggedIn: true, charging: true, minutesToFull: 40).symbol == "battery.100percent.bolt")
+        #expect(BatteryReading(percent: 76, pluggedIn: true, charging: false).symbol == "powerplug.fill")
+        #expect(BatteryReading(percent: 50, pluggedIn: true, charging: true).detail == "Charging")         // no estimate yet
         #expect(BatteryReading(percent: 50, pluggedIn: true, charging: true, minutesToFull: 40).detail == "Full in 0:40")
         #expect(BatteryReading(percent: 100, pluggedIn: true, charging: false).detail == "Charged")
-        #expect(BatteryReading(percent: 80, pluggedIn: true, charging: false).detail == "Not charging")   // optimised charging hold
+        // Measured on this Mac: AC attached, IsCharging = No, held at 76% (pmset: "AC attached; not charging").
+        let held = BatteryReading(description: ["Current Capacity": 76, "Max Capacity": 100, "Power Source State": "AC Power",
+                                                "Is Charging": false, "Time to Empty": 0, "Time to Full Charge": 0])
+        #expect(held?.detail == "On hold")
+        #expect(held?.explanation.contains("holding the charge at 76%") == true)
         #expect(BatteryReading(percent: 60, pluggedIn: false, charging: false, minutesToEmpty: -1).detail == nil)
     }
 
@@ -367,5 +373,33 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
     @Test func memoryUsed() {
         let m = MemoryLoad.used(appPages: 300_000, wiredPages: 150_000, compressedPages: 50_000, pageSize: 16_384, physical: 16 << 30)
         #expect(abs(m - 0.4768) < 0.001)
+    }
+}
+
+@Suite struct ToolTests {
+    @Test func swatchFormats() {
+        let s = Swatch(red: 0.4, green: 0.86, blue: 0.62)
+        #expect(s.hex == "#66DB9E" && s.rgb == "rgb(102, 219, 158)")
+        #expect(Swatch(red: 1.2, green: -0.1, blue: 0.5).hex == "#FF0080")     // clamped
+    }
+
+    @Test func readableTextOnSwatches() {
+        #expect(Swatch(r: 255, g: 255, b: 255).prefersDarkText)
+        #expect(!Swatch(r: 0, g: 0, b: 0).prefersDarkText)
+        #expect(Swatch(r: 255, g: 204, b: 0).prefersDarkText)      // yellow wants black text
+        #expect(!Swatch(r: 0, g: 64, b: 160).prefersDarkText)      // navy wants white
+    }
+
+    @Test func historyIsNewestFirstWithoutRepeats() {
+        var h = SwatchHistory(); h.capacity = 3
+        for v: UInt8 in [1, 2, 3, 2, 4] { h.add(Swatch(r: v, g: v, b: v)) }
+        #expect(h.swatches.map(\.r) == [4, 2, 3])
+    }
+
+    @Test func awakeLabels() {
+        #expect(AwakeSession(until: t0 + 42 * 60 - 5).label(at: t0) == "Awake · 42 min")
+        #expect(AwakeSession(until: t0 + 65 * 60).label(at: t0) == "Awake · 1:05")
+        #expect(AwakeSession(until: nil).label(at: t0) == "Awake")
+        #expect(!AwakeSession(until: t0).isActive(at: t0 + 1) && AwakeSession(until: nil).isActive(at: t0 + 1e6))
     }
 }

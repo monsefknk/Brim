@@ -19,6 +19,8 @@ struct BrimMenu: View {
     var body: some View {
         Button(model.timer.isRunning ? "Pause Focus" : "Start Focus") { model.toggleTimer() }
         Button("Open Notch  (⌃⌥B)") { notch()?.toggleFromShortcut() }
+        Toggle("Keep Awake", isOn: Binding(get: { model.awake != nil }, set: { $0 ? model.startAwake(minutes: nil) : model.stopAwake() }))
+        Button("Pick Colour") { model.pickColor() }
         Divider()
         Picker("Focus Length", selection: $model.focusMinutes) {
             ForEach([15, 25, 45, 50], id: \.self) { Text("\($0) minutes").tag($0) }

@@ -19,6 +19,8 @@ as it opens; swipe up with two fingers to put it away.
 | Next up: meetings with a Join button | Notes |
 |---|---|
 | ![](screenshots/open-next.png) | ![](screenshots/open-notes.png) |
+| **Tools**: keep awake, colour picker, screenshot | |
+| ![](screenshots/open-tools.png) | |
 | **Mirror** (placeholder image, not a camera frame) | **Battery** beside the notch when nothing else is |
 | ![](screenshots/open-mirror.png) | ![](screenshots/closed-battery.png) |
 
@@ -41,10 +43,14 @@ as it opens; swipe up with two fingers to put it away.
   live **CPU and memory** bars. Brim asks a player over AppleScript only if it's already running, so it
   never launches one, and macOS asks once for permission. CPU and memory come from Mach host
   statistics, which need no permission.
+- **Tools**: Keep Awake for 30 min, 1 h, 2 h or until you turn it off, using a public power assertion.
+  **Pick Colour** uses the system loupe and copies the hex code, and keeps the last six picks; click one
+  to copy it again, or right-click for RGB. **Screenshot** copies an area to the clipboard.
 - **Mirror**: a small, mirrored camera preview for checking yourself before a call. The camera runs
   only while the Mirror tab is on screen, and stops the moment the notch closes or you switch tabs.
 - **Battery**: the percentage sits beside the notch when nothing else is showing, and in the open
-  header with time left ("4:23 left", "Full in 0:40", "Not charging" while macOS holds the charge).
+  header with time left ("4:23 left", "Full in 0:40", or "On hold" while macOS holds the charge for
+  Optimized Battery Charging or a charge limit; hover for the explanation).
   Low-battery warnings come at 20, 10 and 5 percent, once each per discharge; plugging in re-arms them.
 - **Gestures and feel**: hover to open, with a trackpad tick. Two-finger swipe **up** closes it, and it
   stays closed while your pointer rests there. Swipe **down** on the notch opens it at once.
@@ -84,7 +90,7 @@ as it opens; swipe up with two fingers to put it away.
 - **Peeks** start their clock only when shown. A charging peek hidden behind "Focus done" still gets
   its full three seconds afterwards.
 
-All of this logic is in `BrimKit`, as pure value types with injected time. **42 tests**:
+All of this logic is in `BrimKit`, as pure value types with injected time. **46 tests**:
 
 ```bash
 cd BrimKit && swift test
