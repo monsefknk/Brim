@@ -6,10 +6,11 @@ import IOKit.ps
 import IOKit.pwr_mgt
 import Observation
 import ServiceManagement
+import SwiftUI
 
 @MainActor @Observable
 final class BrimModel {
-    enum Tab: String, CaseIterable { case focus = "Focus", shelf = "Shelf", next = "Next up", notes = "Notes", mirror = "Mirror", tools = "Tools" }
+    enum Tab: String, CaseIterable { case player = "Music", focus = "Focus", shelf = "Shelf", next = "Next up", notes = "Notes", mirror = "Mirror", tools = "Tools" }
     enum CameraAccess { case unknown, granted, denied, missing }
     enum CalendarAccess { case off, granted, denied }
 
@@ -17,12 +18,15 @@ final class BrimModel {
         didSet {
             guard isOpen != oldValue else { return }
             updateCamera()
-            if isOpen { refreshTrack(); sampleLoad() }
+            if isOpen {
+                if openToPlayer { tab = .player }
+                refreshTrack(); sampleLoad()
+            }
             scheduleClock()
             tick()
         }
     }
-    var tab: Tab = .focus { didSet { updateCamera() } }
+    var tab: Tab = .player { didSet { updateCamera() } }
     // Saved only when they actually change: tick() runs the timer's mutating check often.
     var timer = FocusTimer() { didSet { if timer != oldValue { save(); scheduleClock() } } }
     var shelf = Shelf() { didSet { if shelf != oldValue { save() } } }
@@ -40,6 +44,11 @@ final class BrimModel {
             if timer.phase == .focus && !timer.isRunning { timer.reset() }
         }
     }
+    var playerSource = PlayerSource.automatic {
+        didSet { defaults.set(playerSource.rawValue, forKey: "playerSource"); track = nil; playerHint = nil; refreshTrack() }
+    }
+    var artworkStyle = ArtworkStyle.vinyl { didSet { defaults.set(artworkStyle.rawValue, forKey: "artworkStyle") } }
+    var openToPlayer = true { didSet { defaults.set(openToPlayer, forKey: "openToPlayer") } }
     var batteryInNotch = true { didSet { defaults.set(batteryInNotch, forKey: "batteryInNotch"); tick() } }
     var battery: BatteryReading?
     var cameraAccess = CameraAccess.unknown
@@ -48,7 +57,13 @@ final class BrimModel {
     var awake: AwakeSession?
     private var awakeAssertion: IOPMAssertionID = 0
     var track: Track?
-    private var trackFetchedAt = Date.now
+    var trackFetchedAt = Date.now
+    /// The cover of the current song, and a colour taken from it for the player's glow.
+    var artwork: NSImage?
+    var artworkTint: Color = .accentColor
+    @ObservationIgnored private var artworkKey = ""
+    /// Shown in the player when the chosen source can't be read, with what to do about it.
+    var playerHint: String?
     var cpu = 0.0
     var memory = 0.0
     private var lastTicks: CPUTicks?
@@ -72,6 +87,9 @@ final class BrimModel {
         let minutes = defaults.integer(forKey: "focusMinutes")
         if minutes > 0 { focusMinutes = minutes }
         if let d = defaults.data(forKey: "swatches"), let h = try? JSONDecoder().decode(SwatchHistory.self, from: d) { swatches = h }
+        if let s = defaults.string(forKey: "playerSource").flatMap(PlayerSource.init) { playerSource = s }
+        if let a = defaults.string(forKey: "artworkStyle").flatMap(ArtworkStyle.init) { artworkStyle = a }
+        if defaults.object(forKey: "openToPlayer") != nil { openToPlayer = defaults.bool(forKey: "openToPlayer") }
         if defaults.object(forKey: "batteryInNotch") != nil { batteryInNotch = defaults.bool(forKey: "batteryInNotch") }
         shelf.prune()
         if defaults.bool(forKey: "calendar"), EKEventStore.authorizationStatus(for: .event) == .fullAccess { calendarAccess = .granted }
@@ -136,7 +154,9 @@ final class BrimModel {
         if isOpen {
             let whole = Int(at.timeIntervalSinceReferenceDate)
             if whole % 2 == 0 { sampleLoad() }
-            if whole % 15 == 0 { refreshTrack() }     // a safety net; changes arrive as notifications
+            // Music and Spotify announce changes, so this is a safety net; a browser tab says nothing,
+            // so YouTube Music is read every 2 s while the notch is open.
+            if whole % (playerSource == .youtubeMusic ? 2 : 15) == 0 { refreshTrack() }
         }
         // The battery level rests beside the notch when nothing else is showing there.
         if batteryInNotch, !timer.isRunning, let b = battery {
@@ -251,27 +271,112 @@ final class BrimModel {
     /// Where the track is now, moving between the 2-second refreshes while it plays.
     func trackPosition(at now: Date) -> Double {
         guard let t = track else { return 0 }
-        return t.isPlaying ? min(t.duration, t.position + now.timeIntervalSince(trackFetchedAt)) : t.position
+        let p = t.isPlaying ? t.position + now.timeIntervalSince(trackFetchedAt) : t.position
+        return max(0, t.duration > 0 ? min(t.duration, p) : p)
     }
 
     func refreshTrack() {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         var found: [Track] = []
-        for player in [Track.Player.spotify, .music] where running.contains(player.bundleID) {
-            var error: NSDictionary?
-            if let out = NSAppleScript(source: NowPlayingParser.script(for: player))?.executeAndReturnError(&error).stringValue,
-               let t = NowPlayingParser.parse(out, player: player) { found.append(t) }
+        var hint: String?
+        for player in playerSource.players {
+            if let id = player.bundleID {
+                guard running.contains(id) else { continue }
+                var error: NSDictionary?
+                if let out = NSAppleScript(source: NowPlayingParser.script(for: player))?.executeAndReturnError(&error).stringValue,
+                   let t = NowPlayingParser.parse(out, player: player) { found.append(t) }
+            } else {
+                for browser in Browser.all where running.contains(browser.bundleID) {
+                    var error: NSDictionary?
+                    let script = NowPlayingParser.browserScript(browser, javaScript: NowPlayingParser.youtubeMusicJS)
+                    let out = NSAppleScript(source: script)?.executeAndReturnError(&error).stringValue
+                    if let out, let t = NowPlayingParser.parse(out, player: .youtubeMusic, browser: browser) { found.append(t); break }
+                    if error != nil {
+                        hint = browser.dialect == .safari
+                            ? "In Safari, turn on Develop › Allow JavaScript from Apple Events."
+                            : "In \(browser.name), turn on View › Developer › Allow JavaScript from Apple Events."
+                    }
+                }
+                if found.isEmpty, hint == nil {
+                    hint = Browser.all.contains(where: { running.contains($0.bundleID) })
+                        ? "Open music.youtube.com and play something."
+                        : "Open music.youtube.com in Chrome, Safari, Arc, Brave or Edge."
+                }
+            }
         }
         let newTrack = found.first(where: \.isPlaying) ?? found.first
         if newTrack != track { track = newTrack }
+        if (newTrack == nil ? hint : nil) != playerHint { playerHint = newTrack == nil ? hint : nil }
         trackFetchedAt = .now
+        loadArtwork(for: newTrack)
     }
 
-    func control(_ command: String) {
-        guard let player = track?.player else { return }
+    func control(_ command: PlayerCommand) {
+        guard let t = track else { return }
+        let script = t.player == .youtubeMusic
+            ? t.browser.map { NowPlayingParser.browserScript($0, javaScript: NowPlayingParser.youtubeMusicJS(command: command)) }
+            : NowPlayingParser.appleScript(command, player: t.player)
+        guard let script else { return }
+        // Show the change at once; the player's own answer follows a moment later.
+        switch command {
+        case .playPause: track?.isPlaying.toggle(); track?.position = trackPosition(at: .now); trackFetchedAt = .now
+        case .seek(let s): track?.position = s; trackFetchedAt = .now
+        case .next, .previous: break
+        }
         var error: NSDictionary?
-        NSAppleScript(source: "tell application \"\(player.rawValue)\" to \(command)")?.executeAndReturnError(&error)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { MainActor.assumeIsolated { self.refreshTrack() } }
+        NSAppleScript(source: script)?.executeAndReturnError(&error)
+        Haptics.tap(self, .generic)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { MainActor.assumeIsolated { self.refreshTrack() } }
+    }
+
+    /// Opens the app (or tab) that's playing.
+    func showPlayer() {
+        guard let t = track else { return }
+        if let id = t.player.bundleID, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+            NSWorkspace.shared.openApplication(at: url, configuration: .init())
+        } else if let url = URL(string: "https://music.youtube.com") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Fetches the cover once per song: Music hands over the image, the others an address.
+    private func loadArtwork(for track: Track?) {
+        guard let track else { return }       // keep the last cover while nothing is reported
+        guard track.songKey != artworkKey else { return }
+        artworkKey = track.songKey
+        if track.player == .music {
+            var error: NSDictionary?
+            let data = NSAppleScript(source: NowPlayingParser.musicArtworkScript)?.executeAndReturnError(&error).data
+            setArtwork(data.flatMap(NSImage.init(data:)), key: track.songKey)
+        } else if let address = track.artworkURL, let url = URL(string: address), url.scheme == "https" {
+            let key = track.songKey
+            Task {
+                let data = try? await URLSession.shared.data(from: url).0
+                self.setArtwork(data.flatMap(NSImage.init(data:)), key: key)
+            }
+        } else {
+            setArtwork(nil, key: track.songKey)
+        }
+    }
+
+    private func setArtwork(_ image: NSImage?, key: String) {
+        guard key == artworkKey else { return }    // a newer song arrived meanwhile
+        artwork = image
+        artworkTint = image.flatMap(Self.tint(of:)) ?? .accentColor
+    }
+
+    /// The cover's average colour, made bright enough to glow on black.
+    static func tint(of image: NSImage) -> Color? {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let ctx = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let c = NSColor(red: CGFloat(pixel[0]) / 255, green: CGFloat(pixel[1]) / 255, blue: CGFloat(pixel[2]) / 255, alpha: 1)
+        var h: CGFloat = 0, sat: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getHue(&h, saturation: &sat, brightness: &b, alpha: &a)
+        return Color(hue: h, saturation: min(1, sat * 1.3 + 0.1), brightness: max(0.75, b))
     }
 
     // MARK: System load (Mach host statistics, public and permission-free)

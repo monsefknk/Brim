@@ -363,7 +363,69 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(NowPlayingParser.parse("only\tfour\tparts\there", player: .music) == nil)
     }
 
-    @Test func timeFormat() { #expect(NowPlayingParser.time(222.9) == "3:42") }
+    @Test func timeFormat() {
+        #expect(NowPlayingParser.time(222.9) == "3:42")
+        #expect(NowPlayingParser.time(-3) == "0:00")
+    }
+
+    @Test func parsesAlbumAndArtwork() {
+        let s = NowPlayingParser.parse("Song\tBand\tplaying\t1\t200000\tRecord\thttps://i.scdn.co/image/ab67", player: .spotify)
+        #expect(s?.album == "Record")
+        #expect(s?.artworkURL == "https://i.scdn.co/image/ab67")
+        #expect(s?.duration == 200)
+        // Music sends no address; AppleScript's "missing value" means none.
+        #expect(NowPlayingParser.parse("A\tB\tpaused\t1\t2\tC\t", player: .music)?.artworkURL == nil)
+        #expect(NowPlayingParser.parse("A\tB\tpaused\t1\t2\tC\tmissing value", player: .spotify)?.artworkURL == nil)
+    }
+
+    @Test func youtubeMusicLines() {
+        let chrome = Browser.all[0]
+        let t = NowPlayingParser.parse("Song\tArtist\tplaying\t42.5\tNaN\tAlbum\thttps://lh3.googleusercontent.com/x=w544", player: .youtubeMusic, browser: chrome)
+        #expect(t?.duration == 0)              // a live stream reports NaN
+        #expect(t?.position == 42.5)
+        #expect(t?.browser == chrome)
+        #expect(t?.player.bundleID == nil)
+    }
+
+    @Test func browserScriptsEscapeTheJavaScript() {
+        let js = NowPlayingParser.youtubeMusicJS(command: .next)
+        let chrome = NowPlayingParser.browserScript(Browser.all[0], javaScript: js)
+        #expect(chrome.contains("execute t javascript \"document.querySelector('.next-button')?.click()\""))
+        let safari = NowPlayingParser.browserScript(Browser.all.last!, javaScript: "say(\"hi\")")
+        #expect(safari.contains("do JavaScript \"say(\\\"hi\\\")\" in t"))
+        #expect(NowPlayingParser.youtubeMusicJS.contains("\\t"))     // the separator survives into the page
+    }
+
+    @Test func seekUsesADotWhateverTheLocale() {
+        #expect(NowPlayingParser.appleScript(.seek(61.5), player: .music) == "tell application \"Music\" to set player position to 61.50")
+        #expect(NowPlayingParser.appleScript(.playPause, player: .spotify) == "tell application \"Spotify\" to playpause")
+        #expect(NowPlayingParser.youtubeMusicJS(command: .seek(10)).contains("currentTime=10.0"))
+    }
+
+    @Test func sourcesAskTheRightPlayers() {
+        #expect(PlayerSource.automatic.players == [.spotify, .music])
+        #expect(!PlayerSource.automatic.players.contains(.youtubeMusic))
+        #expect(PlayerSource.youtubeMusic.players == [.youtubeMusic])
+        #expect(PlayerSource(rawValue: "spotify") == .spotify)
+    }
+
+    @Test func songKeyIgnoresPosition() {
+        let a = Track(player: .music, title: "A", artist: "B", isPlaying: true, position: 1, duration: 9)
+        var b = a; b.position = 5; b.isPlaying = false
+        #expect(a.songKey == b.songKey)
+    }
+
+    @Test func vinylHoldsItsAngleWhenPaused() {
+        var spin = SpinClock()
+        #expect(spin.angle(at: t0) == 0)
+        spin.set(playing: true, at: t0)
+        #expect(abs(spin.angle(at: t0 + 0.9) - 180) < 0.001)          // 33⅓ rpm is 200° a second
+        spin.set(playing: false, at: t0 + 0.9)
+        #expect(abs(spin.angle(at: t0 + 60) - 180) < 0.001)           // still while paused
+        spin.set(playing: true, at: t0 + 60)
+        spin.set(playing: true, at: t0 + 60.5)                         // a repeat doesn't restart it
+        #expect(abs(spin.angle(at: t0 + 60.9) - 0) < 0.001 || abs(spin.angle(at: t0 + 60.9) - 360) < 0.001)
+    }
 }
 
 @Suite struct LoadTests {

@@ -23,7 +23,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Brim shows what Music or Spotify is playing and lets you control it from the notch.</string>
+	<string>Brim shows what Music, Spotify or YouTube Music (in your browser) is playing, with its cover, and lets you control it from the notch.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Brim shows your next meetings in the notch and reminds you before they start.</string>
 	<key>NSCameraUsageDescription</key>

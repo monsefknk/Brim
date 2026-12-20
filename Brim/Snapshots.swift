@@ -61,6 +61,22 @@ enum Snapshots {
             m.notes = "Call the bank before 4\nIdeas: notch swipe to close ✓, calendar join button ✓\nBuy coffee beans"
         }
 
+        // The player, with a made-up cover (no real album art in the repo).
+        let cover = demoCover()
+        func player(_ style: ArtworkStyle) -> BrimModel {
+            model { m in
+                m.battery = battery; m.cpu = 0.23; m.memory = 0.61; m.timer = timer; m.tab = .player
+                m.calendarAccess = .granted; m.events = nextUp.events
+                m.track = Track(player: .spotify, title: "Golden Hour Drive", artist: "Low Tide", album: "Coastline", isPlaying: true, position: 74, duration: 214)
+                m.trackFetchedAt = base
+                m.artworkStyle = style
+                m.artwork = cover
+                m.artworkTint = BrimModel.tint(of: cover) ?? .orange
+            }
+        }
+        save(scene(player(.vinyl), e: 1, crop: 260), dir.appending(path: "open-player.png"))
+        save(scene(player(.cover), e: 1, crop: 260), dir.appending(path: "open-player-cover.png"))
+
         for m in [running, focusOpen, nextUp, shelf, notes] { m.battery = battery; m.track = song; m.cpu = 0.23; m.memory = 0.61; m.calendarAccess = .granted; m.events = nextUp.events }
         save(scene(running, e: 0, crop: 120), dir.appending(path: "closed-timer.png"))
         save(scene(charging, e: 0, crop: 120), dir.appending(path: "closed-charging.png"))
@@ -81,6 +97,23 @@ enum Snapshots {
             let t = Double(i) / Double(n)
             let eased = 1 - pow(2, -9 * t) * cos(t * 7.5)          // spring-like overshoot
             save(scene(focusOpen, e: max(0, CGFloat(eased)), crop: 260), frames.appending(path: String(format: "f%03d.png", i)))
+        }
+    }
+
+    /// A sunset over the sea, drawn in code.
+    static func demoCover() -> NSImage {
+        NSImage(size: NSSize(width: 300, height: 300), flipped: false) { r in
+            NSGradient(colors: [NSColor(red: 0.98, green: 0.55, blue: 0.30, alpha: 1), NSColor(red: 0.85, green: 0.25, blue: 0.45, alpha: 1),
+                                NSColor(red: 0.30, green: 0.15, blue: 0.45, alpha: 1)])!.draw(in: r, angle: -90)
+            NSColor(red: 1, green: 0.85, blue: 0.45, alpha: 1).setFill()
+            NSBezierPath(ovalIn: NSRect(x: 95, y: 95, width: 110, height: 110)).fill()
+            NSColor(red: 0.12, green: 0.10, blue: 0.30, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: 300, height: 130).fill()
+            NSColor(white: 1, alpha: 0.35).setFill()
+            for (i, w) in [140.0, 100, 70, 44].enumerated() {
+                NSRect(x: 150 - w / 2, y: 112 - Double(i) * 18, width: w, height: 4).fill()
+            }
+            return true
         }
     }
 

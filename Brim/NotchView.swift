@@ -133,6 +133,7 @@ struct NotchView: View {
 
     @ViewBuilder private var tabContent: some View {
             switch model.tab {
+            case .player: PlayerPane(model: model, animated: fixedExpansion == nil)
             case .focus: FocusPane(model: model)
             case .shelf: ShelfPane(model: model, scrolls: fixedExpansion == nil)
             case .next: NextUpPane(model: model)
@@ -471,7 +472,7 @@ struct GlanceColumn: View {
         VStack(alignment: .leading, spacing: 10) {
             WeekStrip(today: model.now)
             Group {
-                if let track = model.track {
+                if let track = model.track, model.tab != .player {
                     VStack(alignment: .leading, spacing: 10) {
                         NowPlayingCard(model: model, track: track)
                         if let next = model.upcoming.first {
@@ -492,8 +493,11 @@ struct GlanceColumn: View {
                         Text(Agenda.relative(next, at: model.now)).font(.caption2).foregroundStyle(.secondary)
                     }
                     .onTapGesture { model.tab = .next }
+                } else if model.tab == .player {
+                    Label("Nothing next", systemImage: "calendar").font(.caption).foregroundStyle(.tertiary)
                 } else {
                     Label("Nothing playing", systemImage: "music.note").font(.caption).foregroundStyle(.tertiary)
+                        .onTapGesture { model.tab = .player }
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
@@ -546,10 +550,10 @@ struct NowPlayingCard: View {
                 }
             }
             HStack(spacing: 10) {
-                Button { model.control("previous track") } label: { Image(systemName: "backward.fill") }.accessibilityLabel("Previous track")
-                Button { model.control("playpause") } label: { Image(systemName: track.isPlaying ? "pause.fill" : "play.fill") }
+                Button { model.control(.previous) } label: { Image(systemName: "backward.fill") }.accessibilityLabel("Previous track")
+                Button { model.control(.playPause) } label: { Image(systemName: track.isPlaying ? "pause.fill" : "play.fill") }
                     .accessibilityLabel(track.isPlaying ? "Pause" : "Play")
-                Button { model.control("next track") } label: { Image(systemName: "forward.fill") }.accessibilityLabel("Next track")
+                Button { model.control(.next) } label: { Image(systemName: "forward.fill") }.accessibilityLabel("Next track")
                 GeometryReader { g in
                     ZStack(alignment: .leading) {
                         Capsule().fill(.white.opacity(0.12))

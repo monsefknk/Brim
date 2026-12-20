@@ -5,10 +5,18 @@
 ![macOS 14](https://img.shields.io/badge/macOS-14%2B-000?logo=apple)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
-Brim turns the notch into a small workspace. Hover over it and it opens into a focus timer, a file
+Brim turns the notch into a small workspace. Hover over it and it opens onto a **music player**: the
+song's cover on a spinning record (or as a plain cover, if you prefer), with play, skip and a
+progress bar you can drag, for Apple Music, Spotify or YouTube Music. Beside it are a focus timer, a file
 shelf, your next meetings, a notepad and a small camera mirror, with your battery level always in view. While it's closed, short "peeks" appear beside it, and a thin
 line traces the notch's edge as your focus session runs. On a Force Touch trackpad you feel a soft tick
 as it opens; swipe up with two fingers to put it away.
+
+| The player, with the cover on a spinning record | Or as a still album cover |
+|---|---|
+| ![](screenshots/open-player.png) | ![](screenshots/open-player-cover.png) |
+
+<sub>The cover in these pictures is drawn in code for the demo; it isn't a real album.</sub>
 
 <p align="center"><img src="screenshots/open.gif" width="600" alt="The notch opening into the focus timer"></p>
 
@@ -28,6 +36,19 @@ as it opens; swipe up with two fingers to put it away.
 
 ## Features
 
+- **Music player**, the first screen when the notch opens. Pick the source in Brim's menu under
+  **Music Player › Source**:
+  - **Automatic**: whichever of Apple Music or Spotify is playing.
+  - **Apple Music** or **Spotify** only.
+  - **YouTube Music** in Chrome, Safari, Arc, Brave or Edge. It reads the page's Media Session and
+    `<video>` element, so it needs the browser's **Allow JavaScript from Apple Events** setting turned
+    on once (Brim tells you where to find it).
+
+  Under **Music Player › Artwork**, choose a **Spinning Vinyl** (the cover becomes the record's label,
+  turning at 33⅓ rpm, with a tonearm that lowers while it plays) or a still **Album Cover**. Either way
+  the player picks up a glow from the cover's colours. Drag the progress bar to seek. Click the cover to
+  open the player app. **Open to the Player** can be turned off if you'd rather the notch remember
+  your last tab.
 - **Focus timer**: 25-minute sessions, short breaks, and a long break after every fourth session. The
   remaining time peeks out beside the notch, and the progress line fills along its edge. It keeps
   counting across relaunches.
@@ -80,6 +101,12 @@ as it opens; swipe up with two fingers to put it away.
 - **CPU load** is the busy share of the ticks between two samples. The counters are cumulative, so a
   single sample would only give the average since boot. **Memory** is counted the way Activity
   Monitor's "Memory Used" is: app memory, wired and compressed.
+- **The record** keeps its angle when the music pauses. A small `SpinClock` banks the angle reached
+  so far and only runs while playing, so it never jumps back when it starts again. The spin is drawn
+  with a `TimelineView` that's paused unless the notch is open and music is playing.
+- **Covers** are fetched once per song. Music hands over the image itself over AppleScript; Spotify
+  and YouTube Music give an address. The glow colour is the cover's average, drawn into a 1×1 bitmap and
+  made brighter.
 - **Now Playing** parses one tab-separated line per player. Spotify reports milliseconds and Music
   seconds, and AppleScript writes numbers with the user's decimal comma. All of that is tested.
 - **Swipes** are read from scroll events, once per gesture. Momentum is ignored, and "natural

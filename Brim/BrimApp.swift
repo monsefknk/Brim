@@ -22,6 +22,15 @@ struct BrimMenu: View {
         Toggle("Keep Awake", isOn: Binding(get: { model.awake != nil }, set: { $0 ? model.startAwake(minutes: nil) : model.stopAwake() }))
         Button("Pick Colour") { model.pickColor() }
         Divider()
+        Menu("Music Player") {
+            Picker("Source", selection: $model.playerSource) {
+                ForEach(PlayerSource.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            Picker("Artwork", selection: $model.artworkStyle) {
+                ForEach(ArtworkStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            Toggle("Open to the Player", isOn: $model.openToPlayer)
+        }
         Picker("Focus Length", selection: $model.focusMinutes) {
             ForEach([15, 25, 45, 50], id: \.self) { Text("\($0) minutes").tag($0) }
         }
@@ -138,6 +147,7 @@ final class NotchController {
     private func dragArrived() {
         hover.update(inside: true, dragging: true, at: .now)
         apply()
+        model.tab = .shelf
         setIgnoresMouse(false)
         watchMouse(true)
     }
