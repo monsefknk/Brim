@@ -10,7 +10,20 @@ import SwiftUI
 
 @MainActor @Observable
 final class BrimModel {
-    enum Tab: String, CaseIterable { case player = "Music", focus = "Focus", shelf = "Shelf", next = "Next up", notes = "Notes", mirror = "Mirror", tools = "Tools" }
+    enum Tab: String, CaseIterable {
+        case player = "Music", focus = "Focus", shelf = "Shelf", next = "Next up", notes = "Notes", mirror = "Mirror", tools = "Tools"
+        var symbol: String {
+            switch self {
+            case .player: "music.note"
+            case .focus: "timer"
+            case .shelf: "tray"
+            case .next: "calendar"
+            case .notes: "note.text"
+            case .mirror: "person.crop.square"
+            case .tools: "wrench.and.screwdriver"
+            }
+        }
+    }
     enum CameraAccess { case unknown, granted, denied, missing }
     enum CalendarAccess { case off, granted, denied }
 
@@ -49,6 +62,8 @@ final class BrimModel {
     }
     var artworkStyle = ArtworkStyle.vinyl { didSet { defaults.set(artworkStyle.rawValue, forKey: "artworkStyle") } }
     var openToPlayer = true { didSet { defaults.set(openToPlayer, forKey: "openToPlayer") } }
+    /// A tiny cover and level meter beside the closed notch while music plays.
+    var musicInNotch = true { didSet { defaults.set(musicInNotch, forKey: "musicInNotch"); if musicInNotch { refreshTrack() }; tick() } }
     var batteryInNotch = true { didSet { defaults.set(batteryInNotch, forKey: "batteryInNotch"); tick() } }
     var battery: BatteryReading?
     var cameraAccess = CameraAccess.unknown
@@ -89,6 +104,7 @@ final class BrimModel {
         if let d = defaults.data(forKey: "swatches"), let h = try? JSONDecoder().decode(SwatchHistory.self, from: d) { swatches = h }
         if let s = defaults.string(forKey: "playerSource").flatMap(PlayerSource.init) { playerSource = s }
         if let a = defaults.string(forKey: "artworkStyle").flatMap(ArtworkStyle.init) { artworkStyle = a }
+        if defaults.object(forKey: "musicInNotch") != nil { musicInNotch = defaults.bool(forKey: "musicInNotch") }
         if defaults.object(forKey: "openToPlayer") != nil { openToPlayer = defaults.bool(forKey: "openToPlayer") }
         if defaults.object(forKey: "batteryInNotch") != nil { batteryInNotch = defaults.bool(forKey: "batteryInNotch") }
         shelf.prune()
@@ -114,11 +130,13 @@ final class BrimModel {
         }
         for name in ["com.apple.Music.playerInfo", "com.spotify.client.PlaybackStateChanged"] {
             DistributedNotificationCenter.default().addObserver(forName: .init(name), object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { if self.isOpen { self.refreshTrack() } }
+                // Cheap and event-driven, so it runs while closed too when music shows beside the notch.
+                MainActor.assumeIsolated { if self.isOpen || self.musicInNotch { self.refreshTrack() } }
             }
         }
         checkPower()
         loadEvents()
+        if musicInNotch { refreshTrack() }
         scheduleClock()
         tick()
     }
@@ -158,8 +176,14 @@ final class BrimModel {
             // so YouTube Music is read every 2 s while the notch is open.
             if whole % (playerSource == .youtubeMusic ? 2 : 15) == 0 { refreshTrack() }
         }
-        // The battery level rests beside the notch when nothing else is showing there.
-        if batteryInNotch, !timer.isRunning, let b = battery {
+        // Music playing rests beside the notch; otherwise the battery level, when nothing else is there.
+        let musicShows = musicInNotch && !timer.isRunning && track?.isPlaying == true
+        if musicShows {
+            queue.post(Peek(key: "music", symbol: "music.note", text: "", priority: .ambient, duration: nil))
+        } else {
+            queue.remove(key: "music")
+        }
+        if batteryInNotch, !timer.isRunning, !musicShows, let b = battery {
             queue.post(Peek(key: "battery", symbol: b.symbol, text: "\(b.percent)%", priority: .ambient, duration: nil))
         } else {
             queue.remove(key: "battery")
@@ -305,10 +329,12 @@ final class BrimModel {
             }
         }
         let newTrack = found.first(where: \.isPlaying) ?? found.first
+        let startedOrStopped = newTrack?.isPlaying != track?.isPlaying
         if newTrack != track { track = newTrack }
         if (newTrack == nil ? hint : nil) != playerHint { playerHint = newTrack == nil ? hint : nil }
         trackFetchedAt = .now
         loadArtwork(for: newTrack)
+        if startedOrStopped && !isOpen { tick() }    // show or hide the music beside the notch now
     }
 
     func control(_ command: PlayerCommand) {

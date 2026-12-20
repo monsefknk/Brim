@@ -13,6 +13,7 @@ struct NotchLayout {
     /// Both wings get the width the peek's text needs (symmetry looks calmer than a lopsided notch).
     static func wingWidth(for peek: Peek?) -> CGFloat {
         guard let text = peek?.text else { return 0 }
+        if peek?.key == "music" { return 40 }        // just a cover and a meter
         let w = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width
         return max(NotchGeometry.wingWidth, min(180, ceil(w) + 26))
     }
@@ -68,7 +69,12 @@ struct NotchView: View {
                     .stroke(model.timer.phase == .focus ? Color.accentColor : .orange, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     .opacity(model.timer.isRunning ? 1 : 0.5)
             }
-            if e < 0.5, let peek = model.peek { wings(peek, rect: r, wing: wing).opacity(1 - e * 2) }
+            if e < 0.5, let peek = model.peek {
+                Group {
+                    if peek.key == "music" { musicWings(rect: r, wing: wing) } else { wings(peek, rect: r, wing: wing) }
+                }
+                .opacity(1 - e * 2)
+            }
             if e > 0.5 {
                 expanded
                     .frame(width: r.width - 2 * flare - 36, height: r.height - layout.notch.height - 14, alignment: .top)
@@ -101,6 +107,29 @@ struct NotchView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// While music plays: the cover on the left, a small level meter on the right.
+    private func musicWings(rect r: CGRect, wing: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            Group {
+                if let art = model.artwork {
+                    Image(nsImage: art).resizable().scaledToFill()
+                } else {
+                    model.artworkTint.overlay(Image(systemName: "music.note").font(.system(size: 9, weight: .bold)).foregroundStyle(.black.opacity(0.6)))
+                }
+            }
+            .frame(width: 20, height: 20)
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .frame(width: wing)
+            Spacer(minLength: layout.notch.width)
+            LevelBars(playing: true, tint: model.artworkTint, animated: fixedExpansion == nil, height: 11, fps: 12)
+                .frame(width: wing)
+        }
+        .frame(width: r.width - 2 * layout.flare(0), height: layout.notch.height)
+        .offset(x: r.minX + layout.flare(0))
+        .accessibilityElement()
+        .accessibilityLabel(model.track.map { "Playing \($0.title) by \($0.artist)" } ?? "Playing")
+    }
+
     private func peekColor(_ peek: Peek) -> Color {
         if peek.key == "lowBattery" || (peek.key == "battery" && model.battery?.isLow == true) { return .red }
         if peek.key == "battery", model.battery?.pluggedIn == true { return .green }
@@ -110,11 +139,20 @@ struct NotchView: View {
     // MARK: Open
 
     private var expanded: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 2) {
                 ForEach(BrimModel.Tab.allCases, id: \.self) { tab in
-                    Button(tab.rawValue) { model.tab = tab }
-                        .buttonStyle(TabStyle(selected: model.tab == tab))
+                    Button { model.tab = tab } label: { Image(systemName: tab.symbol) }
+                        .buttonStyle(IconTabStyle(selected: model.tab == tab))
+                        .help(tab.rawValue)
+                        .accessibilityLabel(tab.rawValue)
+                }
+                if model.tab != .player {
+                    Text(model.tab.rawValue)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.4))
+                        .padding(.leading, 6)
+                        .transition(.opacity)
                 }
                 Spacer()
                 if let a = model.awake {
@@ -123,10 +161,11 @@ struct NotchView: View {
                 }
                 if let b = model.battery { BatteryBadge(reading: b) }
             }
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 18) {
                 Group { tabContent }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                Rectangle().fill(.white.opacity(0.08)).frame(width: 1)
-                GlanceColumn(model: model).frame(width: 158)
+                if model.tab != .player {
+                    GlanceColumn(model: model).frame(width: 150)
+                }
             }
         }
     }
@@ -163,6 +202,21 @@ struct FileDrop: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The tab row: icons only, the selected one on a soft pill. Names show on hover and to VoiceOver.
+struct IconTabStyle: ButtonStyle {
+    var selected: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 12.5, weight: .semibold))
+            .frame(width: 30, height: 24)
+            .background(selected ? .white.opacity(0.14) : .clear, in: .capsule)
+            .foregroundStyle(selected ? .white : .white.opacity(0.45))
+            .contentShape(.capsule)
+            .opacity(configuration.isPressed ? 0.7 : 1)
+            .animation(.easeOut(duration: 0.15), value: selected)
     }
 }
 
@@ -222,7 +276,6 @@ struct FocusPane: View {
                     Button("Reset", systemImage: "arrow.counterclockwise") { model.reset() }.labelStyle(.iconOnly).disabled(t.isIdle).help("Reset")
                 }
                 .controlSize(.regular)
-                Text("The line under the notch fills as the session runs.").font(.caption).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
@@ -394,7 +447,6 @@ struct BatteryBadge: View {
     var reading: BatteryReading
     var body: some View {
         HStack(spacing: 5) {
-            if let detail = reading.detail { Text(detail).foregroundStyle(.tertiary) }
             Text("\(reading.percent)%").monospacedDigit()
             Image(systemName: reading.symbol)
                 .symbolRenderingMode(.palette)
@@ -469,13 +521,13 @@ struct CameraPreview: NSViewRepresentable {
 struct GlanceColumn: View {
     var model: BrimModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             WeekStrip(today: model.now)
             Group {
                 if let track = model.track, model.tab != .player {
                     VStack(alignment: .leading, spacing: 10) {
                         NowPlayingCard(model: model, track: track)
-                        if let next = model.upcoming.first {
+                        if let next = model.upcoming.first, model.tab != .next {
                             HStack(spacing: 6) {
                                 RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: next.colorHex ?? "66DB9E")).frame(width: 3, height: 22)
                                 VStack(alignment: .leading, spacing: 0) {
@@ -487,7 +539,7 @@ struct GlanceColumn: View {
                             .onTapGesture { model.tab = .next }
                         }
                     }
-                } else if let next = model.upcoming.first {
+                } else if let next = model.upcoming.first, model.tab != .next {
                     VStack(alignment: .leading, spacing: 2) {
                         Label(next.title, systemImage: "calendar").font(.caption.weight(.medium)).lineLimit(1)
                         Text(Agenda.relative(next, at: model.now)).font(.caption2).foregroundStyle(.secondary)
@@ -501,10 +553,6 @@ struct GlanceColumn: View {
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            HStack(spacing: 10) {
-                LoadBar(label: "CPU", value: model.cpu)
-                LoadBar(label: "Mem", value: model.memory)
-            }
         }
     }
 }
@@ -534,39 +582,35 @@ struct WeekStrip: View {
     }
 }
 
+/// One quiet line in the side column; the player tab has the controls.
 struct NowPlayingCard: View {
     var model: BrimModel
     var track: Track
     var body: some View {
-        let position = model.trackPosition(at: model.now)
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Image(systemName: track.isPlaying ? "waveform" : "music.note")
-                    .font(.caption).foregroundStyle(Color.accentColor)
-                    .symbolEffect(.variableColor.iterative, isActive: track.isPlaying)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(track.title).font(.caption.weight(.semibold)).lineLimit(1)
-                    Text(track.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        HStack(spacing: 8) {
+            Group {
+                if let art = model.artwork {
+                    Image(nsImage: art).resizable().scaledToFill()
+                } else {
+                    model.artworkTint.overlay(Image(systemName: "music.note").font(.system(size: 10, weight: .bold)).foregroundStyle(.black.opacity(0.55)))
                 }
             }
-            HStack(spacing: 10) {
-                Button { model.control(.previous) } label: { Image(systemName: "backward.fill") }.accessibilityLabel("Previous track")
-                Button { model.control(.playPause) } label: { Image(systemName: track.isPlaying ? "pause.fill" : "play.fill") }
-                    .accessibilityLabel(track.isPlaying ? "Pause" : "Play")
-                Button { model.control(.next) } label: { Image(systemName: "forward.fill") }.accessibilityLabel("Next track")
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.12))
-                        Capsule().fill(.white.opacity(0.7)).frame(width: g.size.width * (track.duration > 0 ? position / track.duration : 0))
-                    }
-                    .frame(height: 3).frame(maxHeight: .infinity)
-                }
-                .help("\(NowPlayingParser.time(position)) / \(NowPlayingParser.time(track.duration))")
+            .frame(width: 28, height: 28)
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(track.title).font(.caption.weight(.semibold)).lineLimit(1)
+                Text(track.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
-            .frame(height: 14)
-            .buttonStyle(.plain)
-            .font(.system(size: 11))
+            Spacer(minLength: 0)
+            if track.isPlaying {
+                LevelBars(playing: true, tint: model.artworkTint, animated: true, height: 10, fps: 12)
+            }
         }
+        .contentShape(.rect)
+        .onTapGesture { model.tab = .player }
+        .help("Open the player")
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 }
 
@@ -619,6 +663,11 @@ struct ToolsPane: View {
                     Spacer()
                     Button("Clear") { model.swatches.clear() }.buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 }
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 18) {
+                LoadBar(label: "CPU", value: model.cpu)
+                LoadBar(label: "Memory", value: model.memory)
             }
         }
     }

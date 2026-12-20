@@ -76,6 +76,10 @@ enum Snapshots {
         }
         save(scene(player(.vinyl), e: 1, crop: 260), dir.appending(path: "open-player.png"))
         save(scene(player(.cover), e: 1, crop: 260), dir.appending(path: "open-player-cover.png"))
+        let closedMusic = player(.vinyl)
+        closedMusic.timer = FocusTimer()
+        closedMusic.peek = Peek(key: "music", symbol: "music.note", text: "", priority: .ambient, duration: nil)
+        save(scene(closedMusic, e: 0, crop: 120), dir.appending(path: "closed-music.png"))
 
         for m in [running, focusOpen, nextUp, shelf, notes] { m.battery = battery; m.track = song; m.cpu = 0.23; m.memory = 0.61; m.calendarAccess = .granted; m.events = nextUp.events }
         save(scene(running, e: 0, crop: 120), dir.appending(path: "closed-timer.png"))

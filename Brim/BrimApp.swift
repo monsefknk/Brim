@@ -30,6 +30,7 @@ struct BrimMenu: View {
                 ForEach(ArtworkStyle.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             Toggle("Open to the Player", isOn: $model.openToPlayer)
+            Toggle("Show Music Beside the Notch", isOn: $model.musicInNotch)
         }
         Picker("Focus Length", selection: $model.focusMinutes) {
             ForEach([15, 25, 45, 50], id: \.self) { Text("\($0) minutes").tag($0) }

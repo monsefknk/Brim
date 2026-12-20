@@ -18,62 +18,54 @@ struct PlayerPane: View {
 
     private func player(_ track: Track) -> some View {
         let tint = model.artworkTint
-        return HStack(spacing: 18) {
+        return HStack(spacing: 24) {
             Group {
                 switch model.artworkStyle {
                 case .vinyl: VinylView(image: model.artwork, tint: tint, isPlaying: track.isPlaying, animated: animated)
                 case .cover: CoverView(image: model.artwork, tint: tint, isPlaying: track.isPlaying)
                 }
             }
-            .frame(width: 118, height: 118)
+            .frame(width: 124, height: 124)
             .contentShape(.rect)
             .onTapGesture { model.showPlayer() }
-            .help("Open \(track.player.rawValue)")
+            .help(track.browser.map { "Playing in YouTube Music (\($0.name)). Click to open." } ?? "Playing in \(track.player.rawValue). Click to open.")
 
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    Label(track.browser.map { "YouTube Music · \($0.name)" } ?? track.player.rawValue, systemImage: track.player.symbol)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.45))
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    LevelBars(playing: track.isPlaying, tint: tint, animated: animated)
-                }
                 Text(track.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .lineLimit(1)
-                    .padding(.top, 6)
-                Text(track.album.isEmpty || track.album == track.title ? track.artist : "\(track.artist) — \(track.album)")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.6))
+                Text(track.artist)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
-                Spacer(minLength: 6)
+                    .padding(.top, 2)
+                    .padding(.bottom, 16)
                 Scrubber(position: model.trackPosition(at: model.now), duration: track.duration, tint: tint) { model.control(.seek($0)) }
-                HStack(spacing: 22) {
-                    Spacer(minLength: 0)
+                HStack(spacing: 26) {
                     ControlButton(symbol: "backward.fill", size: 15, label: "Previous track") { model.control(.previous) }
                     Button { model.control(.playPause) } label: {
                         Image(systemName: track.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 17, weight: .bold))
+                            .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(.black)
                             .contentTransition(.symbolEffect(.replace))
-                            .frame(width: 38, height: 38)
+                            .frame(width: 36, height: 36)
                             .background(.white, in: .circle)
-                            .shadow(color: tint.opacity(0.6), radius: 8)
                     }
                     .buttonStyle(PressStyle())
                     .accessibilityLabel(track.isPlaying ? "Pause" : "Play")
                     ControlButton(symbol: "forward.fill", size: 15, label: "Next track") { model.control(.next) }
-                    Spacer(minLength: 0)
                 }
-                .padding(.top, 4)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 2)
             }
+            .frame(maxHeight: .infinity)
         }
+        .padding(.trailing, 6)
         .background(alignment: .leading) {
-            // The cover's colour glows softly behind it.
-            RadialGradient(colors: [tint.opacity(0.32), .clear], center: .center, startRadius: 4, endRadius: 120)
-                .frame(width: 240, height: 240)
-                .offset(x: -60)
+            // A faint wash of the cover's colour behind it.
+            RadialGradient(colors: [tint.opacity(0.18), .clear], center: .center, startRadius: 10, endRadius: 110)
+                .frame(width: 220, height: 220)
+                .offset(x: -48)
                 .allowsHitTesting(false)
         }
         .animation(.easeInOut(duration: 0.6), value: model.artworkTint)
@@ -245,18 +237,20 @@ struct LevelBars: View {
     var playing: Bool
     var tint: Color
     var animated: Bool
+    var height: CGFloat = 13
+    var fps: Double = 24
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 24, paused: !(playing && animated))) { ctx in
+        TimelineView(.animation(minimumInterval: 1 / fps, paused: !(playing && animated))) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate
             HStack(alignment: .bottom, spacing: 2) {
                 ForEach(0..<5, id: \.self) { i in
                     let wave = abs(sin(t * (2.3 + Double(i) * 0.9) + Double(i) * 1.7)) * 0.7 + abs(sin(t * 5.1 + Double(i))) * 0.3
                     Capsule().fill(tint)
-                        .frame(width: 2.5, height: playing ? 3 + 10 * wave : 3)
+                        .frame(width: 2.5, height: playing ? 3 + (height - 3) * wave : 3)
                 }
             }
-            .frame(height: 13, alignment: .bottom)
+            .frame(height: height, alignment: .bottom)
         }
         .accessibilityHidden(true)
     }

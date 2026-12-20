@@ -16,6 +16,10 @@ as it opens; swipe up with two fingers to put it away.
 |---|---|
 | ![](screenshots/open-player.png) | ![](screenshots/open-player-cover.png) |
 
+| Closed, while music plays: the cover on the left, a level meter on the right | |
+|---|---|
+| ![](screenshots/closed-music.png) | |
+
 <sub>The cover in these pictures is drawn in code for the demo; it isn't a real album.</sub>
 
 <p align="center"><img src="screenshots/open.gif" width="600" alt="The notch opening into the focus timer"></p>
@@ -48,7 +52,11 @@ as it opens; swipe up with two fingers to put it away.
   turning at 33⅓ rpm, with a tonearm that lowers while it plays) or a still **Album Cover**. Either way
   the player picks up a glow from the cover's colours. Drag the progress bar to seek. Click the cover to
   open the player app. **Open to the Player** can be turned off if you'd rather the notch remember
-  your last tab.
+  your last tab. With **Show Music Beside the Notch**, a tiny cover and level meter sit beside the
+  closed notch while Music or Spotify plays (they update from the players' own change notifications,
+  so nothing is polled).
+- **A calm layout**: icon tabs (names on hover), the player on its own with nothing beside it, and a
+  side column on the other tabs that holds only the week, what's playing and what's next.
 - **Focus timer**: 25-minute sessions, short breaks, and a long break after every fourth session. The
   remaining time peeks out beside the notch, and the progress line fills along its edge. It keeps
   counting across relaunches.
@@ -59,12 +67,10 @@ as it opens; swipe up with two fingers to put it away.
   the event has a Zoom, Meet, Teams, Webex or FaceTime link. A reminder peeks out 10, 5 and 1 minutes
   before.
 - **Notes**: a scratchpad in the notch, saved as you type.
-- **Glance column**: beside every tab, on the right. It has this week with today marked, **Now
-  Playing** from Music or Spotify (title, artist, progress, previous/play/next), your next meeting, and
-  live **CPU and memory** bars. Brim asks a player over AppleScript only if it's already running, so it
-  never launches one, and macOS asks once for permission. CPU and memory come from Mach host
-  statistics, which need no permission.
-- **Tools**: Keep Awake for 30 min, 1 h, 2 h or until you turn it off, using a public power assertion.
+- **Glance column**: beside every tab but the player, on the right. It has this week with today marked,
+  what's playing as one line (tap it for the player), and your next meeting. Brim asks a player over
+  AppleScript only if it's already running, so it never launches one, and macOS asks once for permission.
+- **Tools**: live **CPU and memory** bars (from Mach host statistics, no permission needed), and Keep Awake for 30 min, 1 h, 2 h or until you turn it off, using a public power assertion.
   **Pick Colour** uses the system loupe and copies the hex code, and keeps the last six picks; click one
   to copy it again, or right-click for RGB. **Screenshot** copies an area to the clipboard.
 - **Mirror**: a small, mirrored camera preview for checking yourself before a call. The camera runs
