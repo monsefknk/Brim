@@ -194,7 +194,9 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
     @Test func lengthMatchesTheGeometry() {
         // Two flares and two corners are quarter circles; plus two sides and the bottom.
         let curves: CGFloat = .pi * 10 + .pi * 20
-        let straights: CGFloat = 2 * (100 - 10 - 20) + (300 - 2 * 10 - 2 * 20)
+        let sides: CGFloat = 2 * (100 - 10 - 20)
+        let bottom: CGFloat = 300 - 2 * 10 - 2 * 20
+        let straights = sides + bottom
         let expected = curves + straights
         #expect(abs(o.length - expected) < 0.5)      // polyline is a hair shorter than the true curve
     }
