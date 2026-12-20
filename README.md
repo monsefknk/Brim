@@ -1,3 +1,5 @@
+<p align="center"><img src="screenshots/icon.png" width="128" alt="Brim icon"></p>
+
 # Brim — your MacBook's notch, put to work
 
 [![CI](https://github.com/monsefknk/Brim/actions/workflows/ci.yml/badge.svg)](https://github.com/monsefknk/Brim/actions/workflows/ci.yml)
@@ -20,6 +22,10 @@ as it opens; swipe up with two fingers to put it away.
 |---|---|
 | ![](screenshots/closed-music.png) | |
 
+| Settings: General | Settings: Music |
+|---|---|
+| ![](screenshots/settings-general.png) | ![](screenshots/settings-music.png) |
+
 <sub>The cover in these pictures is drawn in code for the demo; it isn't a real album.</sub>
 
 <p align="center"><img src="screenshots/open.gif" width="600" alt="The notch opening into the focus timer"></p>
@@ -40,19 +46,18 @@ as it opens; swipe up with two fingers to put it away.
 
 ## Features
 
-- **Music player**, the first screen when the notch opens. Pick the source in Brim's menu under
-  **Music Player › Source**:
+- **Music player**, the first screen when the notch opens. Pick the source in **Settings › Music**:
   - **Automatic**: whichever of Apple Music or Spotify is playing.
   - **Apple Music** or **Spotify** only.
   - **YouTube Music** in Chrome, Safari, Arc, Brave or Edge. It reads the page's Media Session and
     `<video>` element, so it needs the browser's **Allow JavaScript from Apple Events** setting turned
     on once (Brim tells you where to find it).
 
-  Under **Music Player › Artwork**, choose a **Spinning Vinyl** (the cover becomes the record's label,
+  Under **Artwork**, choose a **Spinning Vinyl** (the cover becomes the record's label,
   turning at 33⅓ rpm, with a tonearm that lowers while it plays) or a still **Album Cover**. Either way
   the player picks up a glow from the cover's colours. Drag the progress bar to seek. Click the cover to
-  open the player app. **Open to the Player** can be turned off if you'd rather the notch remember
-  your last tab. With **Show Music Beside the Notch**, a tiny cover and level meter sit beside the
+  open the player app. **Open the notch on the player** can be turned off if you'd rather the notch remember
+  your last tab. With **What's playing** beside the closed notch (Settings › General), a tiny cover and level meter sit beside the
   closed notch while Music or Spotify plays (they update from the players' own change notifications,
   so nothing is polled).
 - **A calm layout**: icon tabs (names on hover), the player on its own with nothing beside it, and a
@@ -82,8 +87,9 @@ as it opens; swipe up with two fingers to put it away.
 - **Gestures and feel**: hover to open, with a trackpad tick. Two-finger swipe **up** closes it, and it
   stays closed while your pointer rests there. Swipe **down** on the notch opens it at once.
 - **⌃⌥B** opens or closes it from the keyboard. Carbon hot keys need no Accessibility permission.
-- Settings in the menu bar: focus length (15/25/45/50 min), trackpad feedback, battery in the notch,
-  calendar, open at login.
+- **Settings window**: the menu bar icon has just two items, **Settings…** (⌘,) and **Quit Brim**.
+  Settings has General (login, trackpad feedback, what shows beside the notch, calendar, shortcuts,
+  shelf), Music (source, and the artwork style with a live preview of each) and Focus (session length).
 - **Peeks**: charger connected or removed, session finished, files added. A priority queue decides
   which one shows.
 - Works on Macs **without** a notch too: it draws a menu-bar-height pill at the top centre.

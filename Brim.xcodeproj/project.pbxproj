@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0DF56A5C558B40D0E61A7826 /* BrimKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1B8176764FD0A18B21878EE9 /* BrimKit */; };
 		1159FDAC71571F5DFB7115D1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D4ECC792D79CC6BD77D66CDC /* Assets.xcassets */; };
+		140A75B0D54D0F80D95939A6 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BE358B9B7D847BFC2C9CD53 /* Settings.swift */; };
 		2B71EC75F19C74F86152E7F6 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C961733681CEE5D33779AED /* Model.swift */; };
 		A48D29CB26C5670458B2EDAA /* Snapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A79EB2E0B77772FC75B73CB /* Snapshots.swift */; };
 		B4EA3EA6F3BACC4C3E3C1EB8 /* PlayerPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5A1AF61E8FA8C84BF0F2ED /* PlayerPane.swift */; };
@@ -19,6 +20,7 @@
 /* Begin PBXFileReference section */
 		0D1FC923CB3792F5762E34AA /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1141CAB135F24C3E93C47152 /* NotchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchView.swift; sourceTree = "<group>"; };
+		2BE358B9B7D847BFC2C9CD53 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
 		3C961733681CEE5D33779AED /* Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Model.swift; sourceTree = "<group>"; };
 		51A8E00185AE04B02A503698 /* BrimApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrimApp.swift; sourceTree = "<group>"; };
 		5E2D8761F12D926DEFF43588 /* BrimKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = BrimKit; path = BrimKit; sourceTree = SOURCE_ROOT; };
@@ -59,6 +61,7 @@
 				3C961733681CEE5D33779AED /* Model.swift */,
 				1141CAB135F24C3E93C47152 /* NotchView.swift */,
 				ED5A1AF61E8FA8C84BF0F2ED /* PlayerPane.swift */,
+				2BE358B9B7D847BFC2C9CD53 /* Settings.swift */,
 				6A79EB2E0B77772FC75B73CB /* Snapshots.swift */,
 			);
 			path = Brim;
@@ -157,6 +160,7 @@
 				2B71EC75F19C74F86152E7F6 /* Model.swift in Sources */,
 				E2FE0F53ADC0A300D5BD048F /* NotchView.swift in Sources */,
 				B4EA3EA6F3BACC4C3E3C1EB8 /* PlayerPane.swift in Sources */,
+				140A75B0D54D0F80D95939A6 /* Settings.swift in Sources */,
 				A48D29CB26C5670458B2EDAA /* Snapshots.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

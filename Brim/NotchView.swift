@@ -66,7 +66,7 @@ struct NotchView: View {
                 .offset(x: r.minX)
             if model.timer.isRunning || !model.timer.isIdle {
                 ProgressTrace(rect: r, flare: flare, corner: corner, fraction: model.timer.progress(at: model.now))
-                    .stroke(model.timer.phase == .focus ? Color.accentColor : .orange, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .stroke(model.timer.phase == .focus ? Color.accentColor : Palette.peach, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     .opacity(model.timer.isRunning ? 1 : 0.5)
             }
             if e < 0.5, let peek = model.peek {
@@ -252,7 +252,7 @@ struct FocusPane: View {
             ZStack {
                 Circle().stroke(.white.opacity(0.1), lineWidth: 6)
                 Circle().trim(from: 0, to: t.progress(at: now))
-                    .stroke(t.phase == .focus ? Color.accentColor : .orange, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .stroke(t.phase == .focus ? Color.accentColor : Palette.peach, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text(FocusTimer.clock(t.remaining(at: now)))
                     .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
@@ -271,7 +271,7 @@ struct FocusPane: View {
                 }
                 HStack(spacing: 8) {
                     Button(t.isRunning ? "Pause" : (t.isIdle ? "Start" : "Resume"), systemImage: t.isRunning ? "pause.fill" : "play.fill") { model.toggleTimer() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(ProminentStyle())
                     Button("Skip", systemImage: "forward.end.fill") { model.skip() }.labelStyle(.iconOnly).help("Skip to the next phase")
                     Button("Reset", systemImage: "arrow.counterclockwise") { model.reset() }.labelStyle(.iconOnly).disabled(t.isIdle).help("Reset")
                 }
@@ -348,7 +348,7 @@ struct NextUpPane: View {
         switch model.calendarAccess {
         case .off:
             prompt("calendar", "See your next meetings here", "Brim reminds you 10, 5 and 1 minute before, with a Join button for video calls.") {
-                Button("Turn On Calendar") { model.setCalendar(true) }.buttonStyle(.borderedProminent)
+                Button("Turn On Calendar") { model.setCalendar(true) }.buttonStyle(ProminentStyle())
             }
         case .denied:
             prompt("calendar.badge.exclamationmark", "Brim can't read your calendar", "Allow it in System Settings → Privacy & Security → Calendars.") {
@@ -386,7 +386,7 @@ struct EventRow: View {
     var body: some View {
         let live = event.start <= now
         HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 2).fill(Color(hex: event.colorHex ?? "66DB9E")).frame(width: 4, height: 28)
+            RoundedRectangle(cornerRadius: 2).fill(Color(hex: event.colorHex ?? "A196FF")).frame(width: 4, height: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(event.title).font(.callout.weight(.medium)).lineLimit(1)
                 Text(event.start, format: .dateTime.hour().minute()).font(.caption).foregroundStyle(.secondary)
@@ -398,7 +398,7 @@ struct EventRow: View {
                 .foregroundStyle(live ? Color.accentColor : .secondary)
             if let url = event.joinURL {
                 Button("Join") { NSWorkspace.shared.open(url) }
-                    .buttonStyle(.borderedProminent).controlSize(.small)
+                    .buttonStyle(ProminentStyle(compact: true))
                     .accessibilityLabel("Join \(event.title)")
             }
         }
@@ -438,7 +438,7 @@ struct NotesPane: View {
 
 extension Color {
     init(hex: String) {
-        let v = UInt32(hex, radix: 16) ?? 0x66DB9E
+        let v = UInt32(hex, radix: 16) ?? 0xA196FF
         self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
     }
 }
@@ -529,7 +529,7 @@ struct GlanceColumn: View {
                         NowPlayingCard(model: model, track: track)
                         if let next = model.upcoming.first, model.tab != .next {
                             HStack(spacing: 6) {
-                                RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: next.colorHex ?? "66DB9E")).frame(width: 3, height: 22)
+                                RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: next.colorHex ?? "A196FF")).frame(width: 3, height: 22)
                                 VStack(alignment: .leading, spacing: 0) {
                                     Text(next.title).font(.caption.weight(.medium)).lineLimit(1)
                                     Text(Agenda.relative(next, at: model.now)).font(.caption2).foregroundStyle(.secondary)
@@ -622,7 +622,7 @@ struct LoadBar: View {
             Text(label).font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary).fixedSize()
             GeometryReader { g in
                 Capsule().fill(.white.opacity(0.1))
-                Capsule().fill(value > 0.85 ? Color.orange : Color.accentColor.opacity(0.85)).frame(width: max(3, g.size.width * value))
+                Capsule().fill(value > 0.85 ? Palette.peach : Color.accentColor.opacity(0.85)).frame(width: max(3, g.size.width * value))
             }
             .frame(height: 4)
             Text(value, format: .percent.precision(.fractionLength(0))).font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary).fixedSize()

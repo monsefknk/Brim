@@ -7,42 +7,23 @@ import SwiftUI
 struct BrimApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     var body: some Scene {
-        MenuBarExtra("Brim", systemImage: "rectangle.topthird.inset.filled") {
-            BrimMenu(model: delegate.model, notch: { delegate.notch })
+        MenuBarExtra {
+            BrimMenu(model: delegate.model)
+        } label: {
+            Image(nsImage: MenuGlyph.image)
         }
     }
 }
 
+/// Just two things: everything else lives in the notch or the Settings window.
 struct BrimMenu: View {
-    @Bindable var model: BrimModel
-    var notch: () -> NotchController?
+    var model: BrimModel
     var body: some View {
-        Button(model.timer.isRunning ? "Pause Focus" : "Start Focus") { model.toggleTimer() }
-        Button("Open Notch  (⌃⌥B)") { notch()?.toggleFromShortcut() }
-        Toggle("Keep Awake", isOn: Binding(get: { model.awake != nil }, set: { $0 ? model.startAwake(minutes: nil) : model.stopAwake() }))
-        Button("Pick Colour") { model.pickColor() }
+        Button("Settings…") { SettingsWindow.shared.show(model: model) }
+            .keyboardShortcut(",")
         Divider()
-        Menu("Music Player") {
-            Picker("Source", selection: $model.playerSource) {
-                ForEach(PlayerSource.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
-            Picker("Artwork", selection: $model.artworkStyle) {
-                ForEach(ArtworkStyle.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
-            Toggle("Open to the Player", isOn: $model.openToPlayer)
-            Toggle("Show Music Beside the Notch", isOn: $model.musicInNotch)
-        }
-        Picker("Focus Length", selection: $model.focusMinutes) {
-            ForEach([15, 25, 45, 50], id: \.self) { Text("\($0) minutes").tag($0) }
-        }
-        Toggle("Trackpad Feedback", isOn: $model.haptics)
-        Toggle("Battery in the Notch", isOn: $model.batteryInNotch)
-        Toggle("Calendar in the Notch", isOn: Binding(get: { model.calendarAccess == .granted }, set: { model.setCalendar($0) }))
-        Toggle("Open at Login", isOn: $model.opensAtLogin)
-        Divider()
-        Button("Clear Shelf") { model.shelf.removeAll() }.disabled(model.shelf.items.isEmpty)
-        Divider()
-        Button("Quit Brim") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        Button("Quit Brim") { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
     }
 }
 
@@ -53,6 +34,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-settings-snapshot"), i + 1 < args.count {
+            Snapshots.renderSettings(to: URL(fileURLWithPath: args[i + 1]))
+            exit(0)
+        }
         if let i = args.firstIndex(of: "-snapshot"), i + 1 < args.count {
             Snapshots.render(to: URL(fileURLWithPath: args[i + 1]))
             exit(0)

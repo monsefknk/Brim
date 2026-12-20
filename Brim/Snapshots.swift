@@ -50,7 +50,7 @@ enum Snapshots {
         let tools = model { m in
             m.battery = battery; m.track = song; m.cpu = 0.23; m.memory = 0.61; m.tab = .tools; m.timer = timer
             m.awake = AwakeSession(until: base.addingTimeInterval(42 * 60))
-            for hex in ["0A84FF", "FF9F0A", "1E1E2E", "F4E9D8", "66DB9E"] {
+            for hex in ["0A84FF", "FF9F0A", "1E1E2E", "F4E9D8", "A196FF"] {
                 let v = UInt32(hex, radix: 16)!
                 m.swatches.add(Swatch(r: UInt8(v >> 16), g: UInt8((v >> 8) & 0xFF), b: UInt8(v & 0xFF)))
             }
@@ -104,6 +104,25 @@ enum Snapshots {
         }
     }
 
+    /// The Settings window, drawn offscreen by AppKit itself (forms don't go through ImageRenderer).
+    static func renderSettings(to dir: URL) {
+        let m = BrimModel(restore: false)
+        m.shelf.add(["a.pdf", "b.png"].map { URL(fileURLWithPath: "/tmp/brim-demo/" + $0) })
+        for (pane, name) in [(SettingsView.Pane.general, "settings-general"), (.music, "settings-music"), (.focus, "settings-focus")] {
+            let host = NSHostingView(rootView: SettingsView(model: m, pane: pane).environment(\.colorScheme, .dark))
+            host.frame = NSRect(x: 0, y: 0, width: 520, height: 440)
+            let w = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            w.appearance = NSAppearance(named: .darkAqua)
+            w.contentView = host
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: .now + 0.4)
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appending(path: name + ".png"))
+            print("wrote \(name).png")
+        }
+    }
+
     /// A sunset over the sea, drawn in code.
     static func demoCover() -> NSImage {
         NSImage(size: NSSize(width: 300, height: 300), flipped: false) { r in
@@ -145,8 +164,8 @@ enum Snapshots {
         }
         .frame(width: 900, height: crop, alignment: .top)
         .clipped()
-        .tint(Color(red: 0.40, green: 0.86, blue: 0.62))
-        .accentColor(Color(red: 0.40, green: 0.86, blue: 0.62))
+        .tint(Palette.lavender)
+        .accentColor(Palette.lavender)
     }
 
     static func save(_ view: some View, _ url: URL) {
