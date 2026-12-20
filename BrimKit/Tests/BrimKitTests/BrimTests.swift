@@ -417,6 +417,30 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(a.songKey == b.songKey)
     }
 
+    @Test func catalogSearchAndPick() {
+        let t = Track(player: .music, title: "The One", artist: "Kodaline", isPlaying: true, position: 0, duration: 197)
+        let url = CatalogArtwork.searchURL(for: t)!.absoluteString
+        #expect(url.hasPrefix("https://itunes.apple.com/search?"))
+        #expect(url.contains("term=Kodaline%20The%20One") && url.contains("entity=song"))
+        let json = """
+        {"resultCount":2,"results":[
+          {"trackName":"The One (Live)","artistName":"Someone Else","artworkUrl100":"https://is1.mzstatic.com/a/100x100bb.jpg"},
+          {"trackName":"The One","artistName":"Kodaline","artworkUrl100":"https://is1.mzstatic.com/b/100x100bb.jpg"}]}
+        """.data(using: .utf8)!
+        #expect(CatalogArtwork.artworkURL(fromSearchResponse: json, for: t)?.absoluteString == "https://is1.mzstatic.com/b/600x600bb.jpg")
+        #expect(CatalogArtwork.artworkURL(fromSearchResponse: Data("{\"results\":[]}".utf8), for: t) == nil)
+        #expect(CatalogArtwork.searchURL(for: Track(player: .music, title: "", artist: "", isPlaying: false, position: 0, duration: 0)) == nil)
+    }
+
+    @Test func pausedSongStaysWhileThePlayerIsOpen() {
+        let last = Track(player: .music, title: "The One", artist: "Kodaline", isPlaying: true, position: 100, duration: 197)
+        let kept = TrackContinuity.resolve(found: nil, previous: last, playerStillOpen: true, positionNow: 104)
+        #expect(kept?.isPlaying == false && kept?.position == 104 && kept?.title == "The One")
+        #expect(TrackContinuity.resolve(found: nil, previous: last, playerStillOpen: false, positionNow: 104) == nil)
+        var other = last; other.title = "Next"
+        #expect(TrackContinuity.resolve(found: other, previous: last, playerStillOpen: true, positionNow: 0) == other)
+    }
+
     @Test func vinylHoldsItsAngleWhenPaused() {
         var spin = SpinClock()
         #expect(spin.angle(at: t0) == 0)

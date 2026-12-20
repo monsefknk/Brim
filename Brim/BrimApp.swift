@@ -125,7 +125,7 @@ final class NotchController {
 
     /// The pointer reached the notch: start following it.
     private func wake() {
-        if Self.debug { print("brim: pointer reached the notch") }
+        Self.log("brim: pointer reached the notch")
         watchMouse(true)
         sample()
     }
@@ -260,11 +260,13 @@ final class NotchController {
     }
 
     static let debug = ProcessInfo.processInfo.environment["BRIM_DEBUG"] != nil
+    /// Debug lines go to stderr, which isn't buffered, so they show up at once in a log file.
+    static func log(_ text: String) { if debug { FileHandle.standardError.write(Data((text + "\n").utf8)) } }
 
     private func apply() {
         guard model.isOpen != hover.isOpen else { return }
         model.isOpen = hover.isOpen
-        if Self.debug { print("brim: \(hover.isOpen ? "opened" : "closed")") }
+        Self.log("brim: \(hover.isOpen ? "opened" : "closed")")
         Haptics.tap(model, hover.isOpen ? .levelChange : .alignment)
         if !hover.isOpen {
             model.dropTargeted = false

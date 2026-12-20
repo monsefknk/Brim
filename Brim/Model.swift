@@ -328,7 +328,15 @@ final class BrimModel {
                 }
             }
         }
-        let newTrack = found.first(where: \.isPlaying) ?? found.first
+        // Keep a paused song on screen while its player is still open, even if it reports nothing.
+        let stillOpen: Bool = {
+            guard let last = track, playerSource.players.contains(last.player) else { return false }
+            if let id = last.player.bundleID { return running.contains(id) }
+            return last.browser.map { running.contains($0.bundleID) } ?? false
+        }()
+        let newTrack = TrackContinuity.resolve(found: found.first(where: \.isPlaying) ?? found.first,
+                                               previous: track, playerStillOpen: stillOpen,
+                                               positionNow: trackPosition(at: .now))
         let startedOrStopped = newTrack?.isPlaying != track?.isPlaying
         if newTrack != track { track = newTrack }
         if (newTrack == nil ? hint : nil) != playerHint { playerHint = newTrack == nil ? hint : nil }
@@ -370,23 +378,35 @@ final class BrimModel {
         guard let track else { return }       // keep the last cover while nothing is reported
         guard track.songKey != artworkKey else { return }
         artworkKey = track.songKey
+        let key = track.songKey
         if track.player == .music {
             var error: NSDictionary?
             let data = NSAppleScript(source: NowPlayingParser.musicArtworkScript)?.executeAndReturnError(&error).data
-            setArtwork(data.flatMap(NSImage.init(data:)), key: track.songKey)
-        } else if let address = track.artworkURL, let url = URL(string: address), url.scheme == "https" {
-            let key = track.songKey
-            Task {
-                let data = try? await URLSession.shared.data(from: url).0
-                self.setArtwork(data.flatMap(NSImage.init(data:)), key: key)
-            }
-        } else {
-            setArtwork(nil, key: track.songKey)
+            if let image = data.flatMap(NSImage.init(data:)) { setArtwork(image, key: key); return }
         }
+        Task {
+            // The player's own cover address, or else Apple's catalogue (Music streams have no cover over AppleScript).
+            var image: NSImage?
+            if let address = track.artworkURL, let url = URL(string: address), url.scheme == "https" {
+                image = await Self.fetchImage(url)
+            }
+            if image == nil, let search = CatalogArtwork.searchURL(for: track),
+               let data = try? await URLSession.shared.data(from: search).0,
+               let art = CatalogArtwork.artworkURL(fromSearchResponse: data, for: track) {
+                image = await Self.fetchImage(art)
+            }
+            self.setArtwork(image, key: key)
+        }
+    }
+
+    private static func fetchImage(_ url: URL) async -> NSImage? {
+        guard let data = try? await URLSession.shared.data(from: url).0 else { return nil }
+        return NSImage(data: data)
     }
 
     private func setArtwork(_ image: NSImage?, key: String) {
         guard key == artworkKey else { return }    // a newer song arrived meanwhile
+        NotchController.log("brim: cover for \(key): \(image.map { "\(Int($0.size.width))×\(Int($0.size.height))" } ?? "none")")
         artwork = image
         artworkTint = image.flatMap(Self.tint(of:)) ?? .accentColor
     }

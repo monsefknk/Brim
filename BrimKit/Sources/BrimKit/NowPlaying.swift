@@ -214,3 +214,44 @@ public struct SpinClock: Equatable, Sendable {
         return (banked + date.timeIntervalSince(s) * Self.degreesPerSecond).truncatingRemainder(dividingBy: 360)
     }
 }
+
+/// Covers for songs the player can't hand over (Apple Music streams have no artwork over AppleScript):
+/// a lookup in Apple's public iTunes Search catalogue by artist and title.
+public enum CatalogArtwork {
+    public static func searchURL(for track: Track) -> URL? {
+        let term = [track.artist, track.title].filter { !$0.isEmpty }.joined(separator: " ")
+        guard !term.isEmpty else { return nil }
+        var c = URLComponents(string: "https://itunes.apple.com/search")!
+        c.queryItems = [
+            URLQueryItem(name: "term", value: term),
+            URLQueryItem(name: "media", value: "music"),
+            URLQueryItem(name: "entity", value: "song"),
+            URLQueryItem(name: "limit", value: "5"),
+        ]
+        return c.url
+    }
+
+    /// Picks the best match from the search answer and asks for a 600-pixel cover instead of 100.
+    public static func artworkURL(fromSearchResponse data: Data, for track: Track) -> URL? {
+        struct Response: Decodable { let results: [Item] }
+        struct Item: Decodable { let trackName: String?; let artistName: String?; let artworkUrl100: String? }
+        guard let items = try? JSONDecoder().decode(Response.self, from: data).results, !items.isEmpty else { return nil }
+        func norm(_ s: String?) -> String { (s ?? "").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        let exact = items.first { norm($0.trackName) == norm(track.title) && norm($0.artistName) == norm(track.artist) }
+        let sameTitle = items.first { norm($0.trackName) == norm(track.title) }
+        guard let art = (exact ?? sameTitle ?? items[0]).artworkUrl100 else { return nil }
+        return URL(string: art.replacingOccurrences(of: "100x100bb", with: "600x600bb"))
+    }
+}
+
+public enum TrackContinuity {
+    /// What to show when a player that's still open reports nothing (Music can call a paused stream
+    /// "stopped"): the last song, paused where it was. Once the player quits, nothing.
+    public static func resolve(found: Track?, previous: Track?, playerStillOpen: Bool, positionNow: Double) -> Track? {
+        if let found { return found }
+        guard var last = previous, playerStillOpen else { return nil }
+        last.isPlaying = false
+        last.position = positionNow
+        return last
+    }
+}

@@ -115,7 +115,7 @@ struct SettingsView: View {
                     Text("Play music on music.youtube.com in Chrome, Safari, Arc, Brave or Edge. Turn on “Allow JavaScript from Apple Events” once: in Chrome under View › Developer, in Safari under Develop.")
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("Brim only talks to a player that's already open, and never starts one.")
+                    Text("Brim only talks to a player that's already open, and never starts one. When a player has no cover to give (Apple Music streams), Brim looks the song up in Apple's iTunes catalogue.")
                         .foregroundStyle(.secondary)
                 }
             }

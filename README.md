@@ -117,7 +117,11 @@ as it opens; swipe up with two fingers to put it away.
   so far and only runs while playing, so it never jumps back when it starts again. The spin is drawn
   with a `TimelineView` that's paused unless the notch is open and music is playing.
 - **Covers** are fetched once per song. Music hands over the image itself over AppleScript; Spotify
-  and YouTube Music give an address. The glow colour is the cover's average, drawn into a 1×1 bitmap and
+  and YouTube Music give an address. Apple Music streams have no cover over AppleScript, so then Brim
+  looks the song up in Apple's public iTunes Search catalogue (artist and title only) and picks the
+  exact match.
+- **A paused song stays.** Music can report a paused stream as stopped; while the player is still
+  open, Brim keeps the last song on screen, paused, instead of emptying the player. The glow colour is the cover's average, drawn into a 1×1 bitmap and
   made brighter.
 - **Now Playing** parses one tab-separated line per player. Spotify reports milliseconds and Music
   seconds, and AppleScript writes numbers with the user's decimal comma. All of that is tested.
