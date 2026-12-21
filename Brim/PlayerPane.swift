@@ -48,7 +48,10 @@ struct PlayerPane: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .padding(.top, 2)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, model.showLyrics && model.lyrics != nil ? 4 : 12)
+                if model.showLyrics, let lyrics = model.lyrics {
+                    LyricLine(lyrics: lyrics, model: model, tint: tint).padding(.bottom, 6)
+                }
                 Scrubber(position: model.trackPosition(at: model.now), duration: track.duration, tint: tint) { model.control(.seek($0)) }
                 HStack(spacing: 26) {
                     ControlButton(symbol: "backward.fill", size: 15, label: "Previous track") { model.control(.previous) }
@@ -348,5 +351,26 @@ struct PressStyle: ButtonStyle {
 struct SourceLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 4) { configuration.icon.font(.system(size: 8.5, weight: .bold)); configuration.title }
+    }
+}
+
+/// The line being sung now, under the artist. Redraws twice a second only while the song plays.
+struct LyricLine: View {
+    var lyrics: Lyrics
+    var model: BrimModel
+    var tint: Color
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
+            let line = lyrics.line(at: model.trackPosition(at: model.track?.isPlaying == true ? ctx.date : model.now)) ?? "♪"
+            Text(line)
+                .font(.system(size: 12, weight: .medium))
+                .italic()
+                .foregroundStyle(tint).brightness(0.25)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .contentTransition(.opacity)
+                .animation(.easeInOut(duration: 0.25), value: line)
+                .accessibilityLabel("Lyrics: \(line)")
+        }
     }
 }

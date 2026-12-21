@@ -60,6 +60,26 @@ as it opens; swipe up with two fingers to put it away.
   your last tab. With **What's playing** beside the closed notch (Settings › General), a tiny cover and level meter sit beside the
   closed notch while Music or Spotify plays (they update from the players' own change notifications,
   so nothing is polled).
+- **Lyrics**: the line being sung sits under the artist, in the cover's colour. Timed lyrics come
+  from [LRCLIB](https://lrclib.net), a free, open lyrics database; Brim sends it only the song's title,
+  artist, album and length, once per song. Turn it off in Settings › Music.
+- **Slim volume and brightness bar** beside the closed notch whenever either changes. Volume comes
+  from Core Audio change events; brightness is read from the backlight's public registry entry.
+  (macOS's own grey box still appears too: only private hacks can hide it.)
+- **Headphones**: when AirPods or other Bluetooth headphones become the output, a pop-up shows them,
+  then their battery (left, right and case for AirPods).
+
+  <img src="screenshots/closed-volume.png" width="640" alt="A slim volume bar beside the notch">
+  <img src="screenshots/closed-airpods.png" width="640" alt="AirPods connected, with battery levels">
+- **AirDrop from the Shelf**: one button sends everything on it; right-click a file to send just that.
+  Files let go over the closed notch, before it has opened, land on the Shelf too.
+- **Welcome**: a short tour on first launch, with the permissions explained before macOS asks.
+  It's under Settings › About later.
+
+  <img src="screenshots/welcome-1.png" width="420" alt="Welcome to Brim"> <img src="screenshots/welcome-3.png" width="420" alt="Permissions, explained">
+- **Updates from GitHub**: Brim checks this repo's latest release once a day and offers it in a
+  pop-up and in Settings › About. It installs the new version only if it's signed by the same
+  developer as the copy you're running, then restarts itself.
 - **A calm layout**: icon tabs (names on hover), the player on its own with nothing beside it, and a
   side column on the other tabs that holds only the week, what's playing and what's next.
 - **Focus timer**: 25-minute sessions, short breaks, and a long break after every fourth session. The

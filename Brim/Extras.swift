@@ -1,0 +1,489 @@
+import AppKit
+import AudioToolbox
+import BrimKit
+import CoreAudio
+import IOKit
+import SwiftUI
+
+// MARK: - Volume, brightness and headphones
+
+/// Watches the sound output and the screen's brightness and posts a slim bar beside the notch when
+/// either changes, and a pop-up when headphones become the output. Volume and headphones come as
+/// Core Audio events; brightness is read from the backlight's public registry entry a few times a
+/// second (a cheap read), and only a step-sized change shows, so auto-brightness drifting doesn't.
+@MainActor
+final class LevelWatcher {
+    private let model: BrimModel
+    private var device = AudioObjectID(kAudioObjectUnknown)
+    private var volumeListener: AudioObjectPropertyListenerBlock?
+    private var quietUntil = Date.distantPast
+    private var lastBrightness: Double?
+    private var backlight: io_service_t = 0
+    private var brightnessTimer: Timer?
+
+    init(model: BrimModel) { self.model = model }
+
+    func start() {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                              mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, .main) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.outputChanged(announce: true) }
+        }
+        outputChanged(announce: false)
+
+        backlight = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleARMBacklight"))
+        lastBrightness = readBrightness()
+        if backlight != 0 {
+            let t = Timer(timeInterval: 0.35, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.checkBrightness() } }
+            t.tolerance = 0.1
+            RunLoop.main.add(t, forMode: .common)
+            brightnessTimer = t
+        }
+    }
+
+    // Volume
+
+    private func outputChanged(announce: Bool) {
+        var addr = volumeAddress
+        if let listener = volumeListener, device != kAudioObjectUnknown {
+            AudioObjectRemovePropertyListenerBlock(device, &addr, .main, listener)
+            var mute = muteAddress
+            AudioObjectRemovePropertyListenerBlock(device, &mute, .main, listener)
+        }
+        device = Self.defaultOutput()
+        quietUntil = .now.addingTimeInterval(1)     // switching devices isn't a volume change
+        guard device != kAudioObjectUnknown else { return }
+        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.volumeChanged() } }
+        volumeListener = listener
+        AudioObjectAddPropertyListenerBlock(device, &addr, .main, listener)
+        var mute = muteAddress
+        AudioObjectAddPropertyListenerBlock(device, &mute, .main, listener)
+        if announce, Self.isBluetooth(device), model.headphonePopups { announceHeadphones(Self.name(of: device)) }
+    }
+
+    private func volumeChanged() {
+        guard Date.now > quietUntil, model.levelBars, let v = Self.volume(of: device) else { return }
+        let muted = Self.isMuted(device) || v < 0.005
+        NotchController.log("brim: volume \(Int(v * 100))%\(muted ? " muted" : "")")
+        let symbol = muted ? "speaker.slash.fill" : v < 0.34 ? "speaker.wave.1.fill" : v < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
+        model.post(Peek(key: "level", symbol: symbol, text: muted ? "Muted" : "\(Int((v * 100).rounded()))%",
+                        priority: .alert, duration: 1.6, level: muted ? 0 : Double(v)))
+    }
+
+    private var volumeAddress: AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                                   mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+    }
+    private var muteAddress: AudioObjectPropertyAddress {
+        AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyMute, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+    }
+
+    private static func defaultOutput() -> AudioObjectID {
+        var id = AudioObjectID(kAudioObjectUnknown), size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+                                              mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &id)
+        return id
+    }
+
+    private static func volume(of device: AudioObjectID) -> Float32? {
+        var v = Float32(0), size = UInt32(MemoryLayout<Float32>.size)
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                                              mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectHasProperty(device, &addr), AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &v) == noErr else { return nil }
+        return v
+    }
+
+    private static func isMuted(_ device: AudioObjectID) -> Bool {
+        var m = UInt32(0), size = UInt32(MemoryLayout<UInt32>.size)
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyMute, mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectHasProperty(device, &addr) else { return false }
+        return AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &m) == noErr && m != 0
+    }
+
+    private static func isBluetooth(_ device: AudioObjectID) -> Bool {
+        var t = UInt32(0), size = UInt32(MemoryLayout<UInt32>.size)
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &t) == noErr else { return false }
+        return t == kAudioDeviceTransportTypeBluetooth || t == kAudioDeviceTransportTypeBluetoothLE
+    }
+
+    private static func name(of device: AudioObjectID) -> String {
+        var name: Unmanaged<CFString>?, size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &name) == noErr, let n = name?.takeRetainedValue() else { return "Headphones" }
+        return n as String
+    }
+
+    // Headphones
+
+    private func announceHeadphones(_ name: String) {
+        let lower = name.lowercased()
+        let symbol = lower.contains("airpods max") ? "airpodsmax" : lower.contains("airpods pro") ? "airpodspro"
+            : lower.contains("airpods") ? "airpods" : lower.contains("beats") ? "beats.headphones" : "headphones"
+        model.post(Peek(key: "headphones", symbol: symbol, text: "Connected", priority: .alert, duration: 3))
+        // The battery levels show up a moment after connecting; system_profiler takes a second or two.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2.5) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
+            p.arguments = ["-json", "-detailLevel", "basic", "SPBluetoothDataType"]
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = FileHandle.nullDevice
+            guard (try? p.run()) != nil else { return }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            guard let summary = HeadphoneBattery.summary(named: name, inProfilerJSON: data) else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.model.post(Peek(key: "headphones", symbol: symbol, text: summary, priority: .alert, duration: 4))
+                }
+            }
+        }
+    }
+
+    // Brightness
+
+    private func readBrightness() -> Double? {
+        guard backlight != 0,
+              let params = IORegistryEntryCreateCFProperty(backlight, "IODisplayParameters" as CFString, kCFAllocatorDefault, 0)?
+                .takeRetainedValue() as? [String: Any],
+              let b = params["brightness"] as? [String: Any],
+              let value = (b["value"] as? NSNumber)?.doubleValue, let max = (b["max"] as? NSNumber)?.doubleValue, max > 0
+        else { return nil }
+        return min(1, Swift.max(0, value / max))
+    }
+
+    private func checkBrightness() {
+        guard let b = readBrightness() else { return }
+        defer { lastBrightness = b }
+        // A brightness key moves it by a sixteenth; auto-brightness drifts by far less between reads.
+        guard let last = lastBrightness, abs(b - last) >= 0.03, model.levelBars else { return }
+        model.post(Peek(key: "level", symbol: b < 0.5 ? "sun.min.fill" : "sun.max.fill", text: "\(Int((b * 100).rounded()))%",
+                        priority: .alert, duration: 1.6, level: b))
+    }
+}
+
+// MARK: - Lyrics, AirDrop and updates
+
+extension BrimModel {
+    /// Fetches timed lyrics once per song from LRCLIB.
+    func loadLyrics(for track: Track?) {
+        guard showLyrics, let track else { return }
+        guard track.songKey != lyricsKey else { return }
+        lyricsKey = track.songKey
+        lyrics = nil
+        guard let url = LyricsSource.requestURL(for: track) else { return }
+        let key = track.songKey
+        Task {
+            var request = URLRequest(url: url, timeoutInterval: 10)
+            request.setValue("Brim (https://github.com/monsefknk/Brim)", forHTTPHeaderField: "User-Agent")
+            let data = try? await URLSession.shared.data(for: request).0
+            guard key == self.lyricsKey else { return }
+            self.lyrics = data.flatMap(LyricsSource.lyrics(fromResponse:))
+            NotchController.log("brim: lyrics for \(key): \(self.lyrics.map { "\($0.lines.count) lines" } ?? "none")")
+        }
+    }
+
+    /// Sends files with AirDrop. Brim stays in the background, so it comes forward first or the
+    /// AirDrop window can open behind other apps.
+    func airDrop(_ paths: [String]) {
+        guard !paths.isEmpty, let service = NSSharingService(named: .sendViaAirDrop) else { return }
+        let urls = paths.map { URL(fileURLWithPath: $0) }
+        NSApp.activate(ignoringOtherApps: true)
+        if service.canPerform(withItems: urls) {
+            service.perform(withItems: urls)
+        } else {
+            post(Peek(key: "airdrop", symbol: "exclamationmark.circle", text: "AirDrop is off", duration: 3))
+        }
+    }
+
+    static let releasesURL = URL(string: "https://api.github.com/repos/monsefknk/Brim/releases/latest")!
+    static var appVersion: AppVersion {
+        AppVersion(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0") ?? AppVersion("1.0")!
+    }
+
+    /// Asks GitHub for the newest release. Quietly on a schedule; with a message when asked.
+    func checkForUpdates(manual: Bool) {
+        if manual { updateStatus = "Checking…" }
+        defaults.set(Date.now.timeIntervalSince1970, forKey: "lastUpdateCheck")
+        Task {
+            var request = URLRequest(url: Self.releasesURL, timeoutInterval: 15)
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            let answer = try? await URLSession.shared.data(for: request)
+            let release = answer.flatMap { Release.latest(fromResponse: $0.0) }
+            if let release, release.version > Self.appVersion {
+                self.update = release
+                self.updateStatus = nil
+                if self.defaults.string(forKey: "announcedUpdate") != release.version.description || manual {
+                    self.defaults.set(release.version.description, forKey: "announcedUpdate")
+                    self.post(Peek(key: "update", symbol: "arrow.down.circle.fill", text: "Brim \(release.version) is out", priority: .info, duration: 5))
+                }
+            } else if manual {
+                self.updateStatus = answer == nil ? "Couldn't reach GitHub. Try again later." : "You're up to date (\(Self.appVersion))."
+            }
+        }
+    }
+
+    /// Checks at most once a day.
+    func checkForUpdatesIfDue() {
+        let last = defaults.double(forKey: "lastUpdateCheck")
+        if Date.now.timeIntervalSince1970 - last > 20 * 3600 { checkForUpdates(manual: false) }
+    }
+
+    /// Downloads the release, checks it's signed by the same developer as this copy, swaps it in
+    /// once Brim has quit, and opens it again.
+    func installUpdate() {
+        guard let release = update else { return }
+        updateStatus = "Downloading \(release.version)…"
+        Task {
+            do {
+                let (file, _) = try await URLSession.shared.download(from: release.zipURL)
+                let newApp = try await Task.detached { try Updater.unpackAndVerify(zip: file) }.value
+                updateStatus = "Restarting…"
+                try Updater.replace(current: Bundle.main.bundleURL, with: newApp)
+                NSApp.terminate(nil)
+            } catch {
+                updateStatus = "Update failed: \(error.localizedDescription)"
+            }
+        }
+    }
+}
+
+enum Updater {
+    struct Failure: LocalizedError {
+        var errorDescription: String?
+        init(_ text: String) { errorDescription = text }
+    }
+
+    /// Unzips into a fresh folder and returns the app inside, only if its signature is valid and
+    /// from the same team as the running copy.
+    static func unpackAndVerify(zip: URL) throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("brim-update-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard run("/usr/bin/ditto", ["-x", "-k", zip.path, dir.path]).status == 0 else { throw Failure("couldn't unzip the download") }
+        let app = dir.appendingPathComponent("Brim.app")
+        guard FileManager.default.fileExists(atPath: app.path) else { throw Failure("the download has no Brim.app") }
+        guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path]).status == 0 else { throw Failure("the download's signature isn't valid") }
+        guard let mine = team(of: Bundle.main.bundleURL), let theirs = team(of: app), mine == theirs else {
+            throw Failure("the download isn't signed by the same developer")
+        }
+        guard Bundle(url: app)?.bundleIdentifier == Bundle.main.bundleIdentifier else { throw Failure("the download is a different app") }
+        return app
+    }
+
+    /// Hands the swap to a small shell script that waits for Brim to quit.
+    static func replace(current: URL, with new: URL) throws {
+        let script = """
+        while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
+        rm -rf "$2.old" && mv "$2" "$2.old" && /usr/bin/ditto "$3" "$2" && rm -rf "$2.old"
+        [ -d "$2" ] || mv "$2.old" "$2"
+        /usr/bin/open "$2"
+        """
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", script, "brim-update", String(ProcessInfo.processInfo.processIdentifier), current.path, new.path]
+        try p.run()
+    }
+
+    private static func team(of app: URL) -> String? {
+        let out = run("/usr/bin/codesign", ["-dv", app.path]).output
+        guard let line = out.split(separator: "\n").first(where: { $0.hasPrefix("TeamIdentifier=") }) else { return nil }
+        let team = String(line.dropFirst("TeamIdentifier=".count))
+        return team == "not set" || team.isEmpty ? nil : team
+    }
+
+    private static func run(_ tool: String, _ args: [String]) -> (status: Int32, output: String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = args
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = pipe
+        guard (try? p.run()) != nil else { return (-1, "") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+}
+
+// MARK: - Welcome
+
+@MainActor
+final class WelcomeWindow {
+    static let shared = WelcomeWindow()
+    private var window: NSWindow?
+
+    func show(model: BrimModel) {
+        if window == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 460),
+                             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
+            w.isMovableByWindowBackground = true
+            w.isReleasedWhenClosed = false
+            w.contentViewController = NSHostingController(rootView: WelcomeView(model: model) { [weak self] in self?.close() })
+            w.center()
+            window = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    func close() {
+        UserDefaults.standard.set(true, forKey: "welcomed")
+        window?.close()
+    }
+}
+
+struct WelcomeView: View {
+    @Bindable var model: BrimModel
+    var done: () -> Void
+    @State var page = 0
+    private let pages = 3
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group {
+                switch page {
+                case 0: hello
+                case 1: tour
+                default: privacy
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
+            .id(page)
+
+            HStack {
+                HStack(spacing: 6) {
+                    ForEach(0..<pages, id: \.self) { i in
+                        Capsule().fill(i == page ? Palette.lavender : .white.opacity(0.2)).frame(width: i == page ? 18 : 6, height: 6)
+                    }
+                }
+                Spacer()
+                if page > 0 { Button("Back") { withAnimation(.snappy) { page -= 1 } }.buttonStyle(.plain).foregroundStyle(.secondary) }
+                Button(page == pages - 1 ? "Start using Brim" : "Continue") {
+                    if page == pages - 1 { done() } else { withAnimation(.snappy) { page += 1 } }
+                }
+                .buttonStyle(ProminentStyle())
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 28).padding(.bottom, 24)
+        }
+        .frame(width: 560, height: 460)
+        .background(
+            ZStack {
+                Color(red: 0.07, green: 0.06, blue: 0.11)
+                RadialGradient(colors: [Palette.lavender.opacity(0.22), .clear], center: .top, startRadius: 0, endRadius: 360)
+            }
+            .ignoresSafeArea()
+        )
+        .environment(\.colorScheme, .dark)
+        .tint(Palette.lavender)
+    }
+
+    private var hello: some View {
+        VStack(spacing: 14) {
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 112, height: 112)
+                .shadow(color: Palette.lavender.opacity(0.4), radius: 24)
+            Text("Welcome to Brim").font(.system(size: 30, weight: .bold))
+            Text("Your MacBook's notch, put to work.").font(.title3).foregroundStyle(
+                LinearGradient(colors: [Palette.lavender, Palette.peach], startPoint: .leading, endPoint: .trailing))
+            Text("Move the pointer up to the notch and it opens. Move away and it closes.\nOr press ⌃ ⌥ B from anywhere.")
+                .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.top, 6)
+        }
+        .padding(.horizontal, 40)
+    }
+
+    private var tour: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("What's inside").font(.system(size: 24, weight: .bold))
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 12) {
+                TourItem(symbol: "music.note", title: "Music", text: "Apple Music, Spotify or YouTube Music, with lyrics.")
+                TourItem(symbol: "timer", title: "Focus", text: "Pomodoro sessions traced along the notch.")
+                TourItem(symbol: "tray", title: "Shelf", text: "Drop files on the notch; AirDrop them on.")
+                TourItem(symbol: "calendar", title: "Next up", text: "Your meetings, with a Join button.")
+                TourItem(symbol: "note.text", title: "Notes", text: "A scratchpad that saves as you type.")
+                TourItem(symbol: "slider.horizontal.3", title: "Pop-ups", text: "Volume, brightness and AirPods, slim.")
+            }
+            Text("Settings and Quit live in the menu bar icon.").font(.callout).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 32).padding(.top, 30)
+    }
+
+    private var privacy: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Only what you choose").font(.system(size: 24, weight: .bold))
+            Text("macOS asks before Brim can use your music players, calendar or camera. Brim has no account and collects nothing; it only goes online for covers, lyrics and update checks.")
+                .foregroundStyle(.secondary)
+            VStack(spacing: 0) {
+                WelcomeRow(symbol: "music.note", title: "Music players", text: "Asked the first time a player is open.") { EmptyView() }
+                Divider().opacity(0.4)
+                WelcomeRow(symbol: "calendar", title: "Calendar", text: "For Next up and meeting reminders.") {
+                    Toggle("", isOn: Binding(get: { model.calendarAccess == .granted }, set: { model.setCalendar($0) })).labelsHidden()
+                }
+                Divider().opacity(0.4)
+                WelcomeRow(symbol: "text.quote", title: "Lyrics", text: "Song name and artist go to lrclib.net.") {
+                    Toggle("", isOn: $model.showLyrics).labelsHidden()
+                }
+                Divider().opacity(0.4)
+                WelcomeRow(symbol: "power", title: "Open at login", text: "So the notch is always ready.") {
+                    Toggle("", isOn: $model.opensAtLogin).labelsHidden()
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 4)
+            .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        }
+        .padding(.horizontal, 32).padding(.top, 30)
+    }
+}
+
+private struct TourItem: View {
+    var symbol: String, title: String, text: String
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.lavender)
+                .frame(width: 30, height: 30).background(Palette.lavender.opacity(0.14), in: .rect(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.callout.weight(.semibold))
+                Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+private struct WelcomeRow<Trailing: View>: View {
+    var symbol: String, title: String, text: String
+    @ViewBuilder var trailing: () -> Trailing
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.lavender).frame(width: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.callout.weight(.medium))
+                Text(text).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            trailing().toggleStyle(.switch).controlSize(.small)
+        }
+        .padding(.vertical, 9)
+    }
+}
+
+// MARK: - The slim bar beside the notch
+
+/// A thin level bar, for the right-hand wing.
+struct SlimLevel: View {
+    var level: Double
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.18))
+                Capsule().fill(.white).frame(width: max(4, g.size.width * level))
+            }
+        }
+        .frame(height: 5)
+        .animation(.snappy(duration: 0.18), value: level)
+    }
+}

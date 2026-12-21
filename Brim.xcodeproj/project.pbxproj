@@ -10,6 +10,7 @@
 		0DF56A5C558B40D0E61A7826 /* BrimKit in Frameworks */ = {isa = PBXBuildFile; productRef = 1B8176764FD0A18B21878EE9 /* BrimKit */; };
 		1159FDAC71571F5DFB7115D1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D4ECC792D79CC6BD77D66CDC /* Assets.xcassets */; };
 		140A75B0D54D0F80D95939A6 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BE358B9B7D847BFC2C9CD53 /* Settings.swift */; };
+		18BCC0D3DB48211174F69E10 /* Extras.swift in Sources */ = {isa = PBXBuildFile; fileRef = E08CEC6DD3F1F49A477C91BC /* Extras.swift */; };
 		2B71EC75F19C74F86152E7F6 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C961733681CEE5D33779AED /* Model.swift */; };
 		A48D29CB26C5670458B2EDAA /* Snapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A79EB2E0B77772FC75B73CB /* Snapshots.swift */; };
 		B4EA3EA6F3BACC4C3E3C1EB8 /* PlayerPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5A1AF61E8FA8C84BF0F2ED /* PlayerPane.swift */; };
@@ -28,6 +29,7 @@
 		AEAF75BF2154605D99F71F56 /* Brim.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Brim.entitlements; sourceTree = "<group>"; };
 		B3B5416BDA28EAB259EA0977 /* Brim.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Brim.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D4ECC792D79CC6BD77D66CDC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E08CEC6DD3F1F49A477C91BC /* Extras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Extras.swift; sourceTree = "<group>"; };
 		ED5A1AF61E8FA8C84BF0F2ED /* PlayerPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerPane.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -57,6 +59,7 @@
 				D4ECC792D79CC6BD77D66CDC /* Assets.xcassets */,
 				AEAF75BF2154605D99F71F56 /* Brim.entitlements */,
 				51A8E00185AE04B02A503698 /* BrimApp.swift */,
+				E08CEC6DD3F1F49A477C91BC /* Extras.swift */,
 				0D1FC923CB3792F5762E34AA /* Info.plist */,
 				3C961733681CEE5D33779AED /* Model.swift */,
 				1141CAB135F24C3E93C47152 /* NotchView.swift */,
@@ -157,6 +160,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BA9A7C13F40AF55DA107C419 /* BrimApp.swift in Sources */,
+				18BCC0D3DB48211174F69E10 /* Extras.swift in Sources */,
 				2B71EC75F19C74F86152E7F6 /* Model.swift in Sources */,
 				E2FE0F53ADC0A300D5BD048F /* NotchView.swift in Sources */,
 				B4EA3EA6F3BACC4C3E3C1EB8 /* PlayerPane.swift in Sources */,
@@ -221,7 +225,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -234,7 +238,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -279,7 +283,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -298,7 +302,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

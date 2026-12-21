@@ -507,3 +507,48 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(!AwakeSession(until: t0).isActive(at: t0 + 1) && AwakeSession(until: nil).isActive(at: t0 + 1e6))
     }
 }
+
+@Suite struct ExtrasTests {
+    @Test func lyricsFollowTheSong() {
+        let l = Lyrics(lrc: "[ar: someone]\n[00:05.00] First line\n[00:09.50]\n[00:12.00][01:00.00] Chorus\nno stamp")!
+        #expect(l.lines.count == 4)
+        #expect(l.line(at: 2) == nil)
+        #expect(l.line(at: 5) == "First line")
+        #expect(l.line(at: 9.6) == nil)          // an instrumental gap
+        #expect(l.line(at: 30) == "Chorus" && l.line(at: 61) == "Chorus")
+        #expect(Lyrics(lrc: "just words\nno times") == nil)
+    }
+
+    @Test func lyricsRequestAndAnswer() {
+        let t = Track(player: .music, title: "Demons", artist: "Doja Cat", album: "Scarlet", isPlaying: true, position: 0, duration: 196.4)
+        let url = LyricsSource.requestURL(for: t)!.absoluteString
+        #expect(url.hasPrefix("https://lrclib.net/api/get?") && url.contains("duration=196") && url.contains("album_name=Scarlet"))
+        let ok = Data(#"{"syncedLyrics":"[00:01.00] Hi","instrumental":false}"#.utf8)
+        #expect(LyricsSource.lyrics(fromResponse: ok)?.line(at: 2) == "Hi")
+        #expect(LyricsSource.lyrics(fromResponse: Data(#"{"syncedLyrics":null,"instrumental":true}"#.utf8)) == nil)
+    }
+
+    @Test func versionsCompare() {
+        #expect(AppVersion("v1.1")! > AppVersion("1.0")!)
+        #expect(AppVersion("1.10")! > AppVersion("1.9")!)
+        #expect(AppVersion("1.0.0")! == AppVersion("1.0")!)
+        #expect(AppVersion("beta") == nil && AppVersion("1.x") == nil)
+    }
+
+    @Test func releaseFromGitHub() {
+        let json = Data("""
+        {"tag_name":"v1.1","html_url":"https://github.com/monsefknk/Brim/releases/tag/v1.1","body":"New","draft":false,"prerelease":false,
+         "assets":[{"name":"Brim.zip","browser_download_url":"https://github.com/monsefknk/Brim/releases/download/v1.1/Brim.zip"}]}
+        """.utf8)
+        let r = Release.latest(fromResponse: json)
+        #expect(r?.version == AppVersion("1.1")! && r?.zipURL.lastPathComponent == "Brim.zip")
+        let elsewhere = Data(#"{"tag_name":"v9","html_url":"https://x.y","assets":[{"name":"a.zip","browser_download_url":"https://evil.example/a.zip"}]}"#.utf8)
+        #expect(Release.latest(fromResponse: elsewhere) == nil)
+    }
+
+    @Test func airPodsBattery() {
+        let json = Data(#"{"SPBluetoothDataType":[{"device_connected":[{"monsef’s AirPods Pro":{"device_batteryLevelLeft":"100%","device_batteryLevelRight":"90%","device_batteryLevelCase":"75%"}}]}]}"#.utf8)
+        #expect(HeadphoneBattery.summary(named: "monsef’s AirPods Pro", inProfilerJSON: json) == "L 100% · R 90% · Case 75%")
+        #expect(HeadphoneBattery.summary(named: "Speaker", inProfilerJSON: json) == nil)
+    }
+}

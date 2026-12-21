@@ -14,6 +14,7 @@ struct NotchLayout {
     static func wingWidth(for peek: Peek?) -> CGFloat {
         guard let text = peek?.text else { return 0 }
         if peek?.key == "music" { return 40 }        // just a cover and a meter
+        if peek?.level != nil { return 74 }          // an icon and a slim bar
         let w = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width
         return max(NotchGeometry.wingWidth, min(180, ceil(w) + 26))
     }
@@ -96,11 +97,15 @@ struct NotchView: View {
                 .foregroundStyle(peekColor(peek))
                 .frame(width: wing)
             Spacer(minLength: layout.notch.width)
-            Text(peek.text)
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .foregroundStyle(.white)
-                .lineLimit(1).minimumScaleFactor(0.7)
-                .frame(width: wing)
+            if let level = peek.level {
+                SlimLevel(level: level).padding(.horizontal, 12).frame(width: wing)
+            } else {
+                Text(peek.text)
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(width: wing)
+            }
         }
         .frame(width: r.width - 2 * layout.flare(0), height: layout.notch.height)
         .offset(x: r.minX + layout.flare(0))
@@ -303,7 +308,13 @@ struct ShelfPane: View {
                 HStack {
                     Text(model.shelf.summary).font(.caption).foregroundStyle(.secondary)
                     Spacer()
+                    Button { model.airDrop(model.shelf.items.map(\.path)) } label: {
+                        Label("AirDrop", systemImage: "dot.radiowaves.up.forward")
+                    }
+                    .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    .help("Send everything on the shelf with AirDrop")
                     Button("Clear") { model.shelf.removeAll() }.buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        .padding(.leading, 10)
                 }
             }
         }
@@ -332,7 +343,10 @@ struct ShelfTile: View {
         .contextMenu {
             Button("Open") { NSWorkspace.shared.open(URL(fileURLWithPath: item.path)) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) }
-            Button("AirDrop…") { NSSharingService(named: .sendViaAirDrop)?.perform(withItems: [URL(fileURLWithPath: item.path)]) }
+            Button("AirDrop…") {
+                NSApp.activate(ignoringOtherApps: true)
+                NSSharingService(named: .sendViaAirDrop)?.perform(withItems: [URL(fileURLWithPath: item.path)])
+            }
             Button("Copy Path") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(item.path, forType: .string) }
             Divider()
             Button("Remove from Shelf", action: remove)

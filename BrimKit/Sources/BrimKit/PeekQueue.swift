@@ -13,9 +13,11 @@ public struct Peek: Equatable, Sendable {
     public var priority: Priority
     /// How long it shows once it's on screen; nil = until removed (e.g. a running timer).
     public var duration: TimeInterval?
+    /// 0…1 for a slim level bar (volume, brightness) instead of text on the right.
+    public var level: Double?
 
-    public init(key: String, symbol: String, text: String, priority: Priority = .info, duration: TimeInterval? = 3) {
-        self.key = key; self.symbol = symbol; self.text = text; self.priority = priority; self.duration = duration
+    public init(key: String, symbol: String, text: String, priority: Priority = .info, duration: TimeInterval? = 3, level: Double? = nil) {
+        self.key = key; self.symbol = symbol; self.text = text; self.priority = priority; self.duration = duration; self.level = level
     }
 }
 

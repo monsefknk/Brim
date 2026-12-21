@@ -72,6 +72,13 @@ final class BrimModel {
     var awake: AwakeSession?
     private var awakeAssertion: IOPMAssertionID = 0
     var track: Track?
+    var lyrics: Lyrics?
+    @ObservationIgnored var lyricsKey = ""
+    var showLyrics = true { didSet { defaults.set(showLyrics, forKey: "showLyrics"); if showLyrics { lyricsKey = ""; loadLyrics(for: track) } else { lyrics = nil } } }
+    var levelBars = true { didSet { defaults.set(levelBars, forKey: "levelBars") } }
+    var headphonePopups = true { didSet { defaults.set(headphonePopups, forKey: "headphonePopups") } }
+    var update: Release?
+    var updateStatus: String?
     var trackFetchedAt = Date.now
     /// The cover of the current song, and a colour taken from it for the player's glow.
     var artwork: NSImage?
@@ -91,7 +98,7 @@ final class BrimModel {
     private var announced: [String: Set<Int>] = [:]
     private var lastEventLoad = Date.distantPast
     @ObservationIgnored private let store = EKEventStore()
-    private let defaults = UserDefaults.standard
+    let defaults = UserDefaults.standard
 
     init(restore: Bool = true) {
         guard restore else { return }
@@ -107,6 +114,9 @@ final class BrimModel {
         if defaults.object(forKey: "musicInNotch") != nil { musicInNotch = defaults.bool(forKey: "musicInNotch") }
         if defaults.object(forKey: "openToPlayer") != nil { openToPlayer = defaults.bool(forKey: "openToPlayer") }
         if defaults.object(forKey: "batteryInNotch") != nil { batteryInNotch = defaults.bool(forKey: "batteryInNotch") }
+        if defaults.object(forKey: "showLyrics") != nil { showLyrics = defaults.bool(forKey: "showLyrics") }
+        if defaults.object(forKey: "levelBars") != nil { levelBars = defaults.bool(forKey: "levelBars") }
+        if defaults.object(forKey: "headphonePopups") != nil { headphonePopups = defaults.bool(forKey: "headphonePopups") }
         shelf.prune()
         if defaults.bool(forKey: "calendar"), EKEventStore.authorizationStatus(for: .event) == .fullAccess { calendarAccess = .granted }
     }
@@ -373,6 +383,7 @@ final class BrimModel {
         if (newTrack == nil ? hint : nil) != playerHint { playerHint = newTrack == nil ? hint : nil }
         trackFetchedAt = .now
         loadArtwork(for: newTrack)
+        loadLyrics(for: newTrack)
         if startedOrStopped && !isOpen { tick() }    // show or hide the music beside the notch now
     }
 

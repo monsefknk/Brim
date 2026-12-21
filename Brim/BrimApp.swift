@@ -31,6 +31,7 @@ struct BrimMenu: View {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = BrimModel(restore: !ProcessInfo.processInfo.arguments.contains("-snapshot"))
     var notch: NotchController?
+    var levels: LevelWatcher?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let args = ProcessInfo.processInfo.arguments
@@ -45,6 +46,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notch = NotchController(model: model)
         model.startClock()
         model.post(Peek(key: "hello", symbol: "sparkles", text: "Brim", duration: 2))
+        levels = LevelWatcher(model: model)
+        levels?.start()
+        if !UserDefaults.standard.bool(forKey: "welcomed"), ProcessInfo.processInfo.environment["BRIM_STRESS"] == nil {
+            WelcomeWindow.shared.show(model: model)
+        }
+        // Updates: shortly after launch if a day has passed, then twice a day.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [model] in MainActor.assumeIsolated { model.checkForUpdatesIfDue() } }
+        let check = Timer(timeInterval: 12 * 3600, repeats: true) { [model] _ in MainActor.assumeIsolated { model.checkForUpdatesIfDue() } }
+        check.tolerance = 600
+        RunLoop.main.add(check, forMode: .common)
         if ProcessInfo.processInfo.environment["BRIM_STRESS"] != nil { stress() }
     }
 
@@ -121,6 +132,8 @@ final class NotchController {
         catcher.hardwareNotch = geometry.hasHardwareNotch
         catcher.onPointer = { [weak self] in self?.wake() }
         catcher.onDrag = { [weak self] in self?.dragArrived() }
+        // Files let go over the closed notch before it opened still land on the shelf.
+        catcher.onDrop = { [weak self] urls in self?.model.addToShelf(urls) }
         hotZone.contentView = catcher
         hotZone.orderFrontRegardless()
 
@@ -324,6 +337,7 @@ final class HotZoneView: NSView {
     var hardwareNotch = true
     var onPointer: @MainActor () -> Void = {}
     var onDrag: @MainActor () -> Void = {}
+    var onDrop: @MainActor ([URL]) -> Void = { _ in }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -360,4 +374,11 @@ final class HotZoneView: NSView {
         return .copy
     }
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { true }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        guard !urls.isEmpty else { return false }
+        MainActor.assumeIsolated { onDrop(urls) }
+        return true
+    }
 }

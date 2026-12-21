@@ -72,6 +72,10 @@ enum Snapshots {
                 m.artworkStyle = style
                 m.artwork = cover
                 m.artworkTint = BrimModel.tint(of: cover) ?? .orange
+                // Made-up words for the made-up song.
+                m.lyrics = Lyrics(lines: [.init(time: 60, text: "Windows down, the sun is getting low"),
+                                          .init(time: 70, text: "Every mile is gold along the coast road"),
+                                          .init(time: 80, text: "Hold the moment, let the evening go")])
             }
         }
         save(scene(player(.vinyl), e: 1, crop: 260), dir.appending(path: "open-player.png"))
@@ -92,6 +96,10 @@ enum Snapshots {
         save(scene(batteryPeek, e: 0, crop: 120), dir.appending(path: "closed-battery.png"))
         save(scene(tools, e: 1, crop: 260), dir.appending(path: "open-tools.png"))
         save(scene(mirror, e: 1, crop: 260), dir.appending(path: "open-mirror.png"))
+        let volume = model { m in m.peek = Peek(key: "level", symbol: "speaker.wave.2.fill", text: "62%", priority: .alert, level: 0.62) }
+        save(scene(volume, e: 0, crop: 120), dir.appending(path: "closed-volume.png"))
+        let pods = model { m in m.peek = Peek(key: "headphones", symbol: "airpodspro", text: "L 100% · R 90% · Case 75%", priority: .alert) }
+        save(scene(pods, e: 0, crop: 120), dir.appending(path: "closed-airpods.png"))
 
         // Frames for the open/close GIF.
         let frames = dir.appending(path: "frames")
@@ -120,6 +128,18 @@ enum Snapshots {
             host.cacheDisplay(in: host.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appending(path: name + ".png"))
             print("wrote \(name).png")
+        }
+        for page in 0..<3 {
+            let host = NSHostingView(rootView: WelcomeView(model: m, done: {}, page: page))
+            host.frame = NSRect(x: 0, y: 0, width: 560, height: 460)
+            let w = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            w.appearance = NSAppearance(named: .darkAqua)
+            w.contentView = host
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: .now + 0.4)
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: dir.appending(path: "welcome-\(page + 1).png"))
         }
     }
 

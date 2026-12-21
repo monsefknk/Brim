@@ -75,6 +75,8 @@ struct SettingsView: View {
             Section("Beside the closed notch") {
                 Toggle("Battery percentage", isOn: $model.batteryInNotch)
                 Toggle("What's playing", isOn: $model.musicInNotch)
+                Toggle("Slim bar for volume and brightness", isOn: $model.levelBars)
+                Toggle("Headphones connecting, with AirPods battery", isOn: $model.headphonePopups)
             }
             Section {
                 Toggle("Show my calendar", isOn: Binding(get: { model.calendarAccess == .granted }, set: { model.setCalendar($0) }))
@@ -129,6 +131,12 @@ struct SettingsView: View {
                 .padding(.vertical, 4)
             }
             Section {
+                Toggle("Show lyrics", isOn: $model.showLyrics)
+            } footer: {
+                Text("Timed lyrics from lrclib.net, a free lyrics database. Brim sends it the song's title, artist and length.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
                 Toggle("Open the notch on the player", isOn: $model.openToPlayer)
             } footer: {
                 Text("Turn off to reopen on the last tab you used.").foregroundStyle(.secondary)
@@ -165,8 +173,21 @@ struct SettingsView: View {
             Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")")
                 .foregroundStyle(.secondary)
             Text("Your MacBook's notch, put to work.").foregroundStyle(.secondary)
-            Link("Source on GitHub", destination: URL(string: "https://github.com/monsefknk/Brim")!)
-                .padding(.top, 6)
+            Group {
+                if let update = model.update {
+                    Button("Update to \(update.version)") { model.installUpdate() }.buttonStyle(ProminentStyle())
+                    Link("What's new", destination: update.pageURL).font(.callout)
+                } else {
+                    Button("Check for Updates") { model.checkForUpdates(manual: true) }
+                }
+                if let status = model.updateStatus { Text(status).font(.callout).foregroundStyle(.secondary) }
+            }
+            .padding(.top, 8)
+            HStack(spacing: 16) {
+                Link("Source on GitHub", destination: URL(string: "https://github.com/monsefknk/Brim")!)
+                Button("Show Welcome") { WelcomeWindow.shared.show(model: model) }.buttonStyle(.link)
+            }
+            .padding(.top, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
