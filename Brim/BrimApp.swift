@@ -93,7 +93,9 @@ final class NotchController {
 
     init(model: BrimModel) {
         self.model = model
-        geometry = Self.measure()
+        // With the lid closed and no other display there may be no screen at all: start at a usual size.
+        geometry = Self.measure() ?? NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982), safeAreaTop: 32,
+                                                   leftArea: 640, rightArea: 640, menuBarHeight: 32)
         panel = NotchPanel(contentRect: geometry.window, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isFloatingPanel = true
         panel.level = .statusBar + 1           // above the menu bar, public API only
@@ -139,7 +141,14 @@ final class NotchController {
         panel.setFrame(w, display: true)
     }
 
-    private func remeasure() { geometry = Self.measure(); install(); hotZone.setFrame(geometry.hotZone, display: true) }
+    /// Screens change often (displays, arrangement, the lid); rebuild only when the notch really moved,
+    /// and keep the last place while there's no screen at all.
+    private func remeasure() {
+        guard let g = Self.measure(), g != geometry else { return }
+        geometry = g
+        install()
+        hotZone.setFrame(geometry.hotZone, display: true)
+    }
 
     // MARK: Mouse watching, only while needed
 
@@ -184,8 +193,9 @@ final class NotchController {
         hover.isOpen || hover.suppressed || pending != nil || openedByShortcut || hover.nextDeadline() != nil
     }
 
-    static func measure() -> NotchGeometry {
-        let screen = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
+    static func measure() -> NotchGeometry? {
+        guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.main ?? NSScreen.screens.first
+        else { return nil }
         return NotchGeometry(screen: screen.frame, safeAreaTop: screen.safeAreaInsets.top,
                              leftArea: screen.auxiliaryTopLeftArea?.width, rightArea: screen.auxiliaryTopRightArea?.width,
                              menuBarHeight: screen.frame.maxY - screen.visibleFrame.maxY)

@@ -31,15 +31,24 @@ struct PlayerPane: View {
             .help(track.browser.map { "Playing in YouTube Music (\($0.name)). Click to open." } ?? "Playing in \(track.player.rawValue). Click to open.")
 
             VStack(alignment: .leading, spacing: 0) {
+                Label(track.sourceLabel, systemImage: track.player.symbol)
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .textCase(.uppercase)
+                    .kerning(0.6)
+                    .foregroundStyle(tint.opacity(0.9))
+                    .labelStyle(SourceLabelStyle())
+                    .padding(.bottom, 5)
                 Text(track.title)
                     .font(.system(size: 17, weight: .semibold))
                     .lineLimit(1)
-                Text(track.artist)
+                    .contentTransition(.opacity)
+                Text(track.byline)
                     .font(.system(size: 12.5))
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
+                    .truncationMode(.tail)
                     .padding(.top, 2)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, 12)
                 Scrubber(position: model.trackPosition(at: model.now), duration: track.duration, tint: tint) { model.control(.seek($0)) }
                 HStack(spacing: 26) {
                     ControlButton(symbol: "backward.fill", size: 15, label: "Previous track") { model.control(.previous) }
@@ -332,5 +341,12 @@ struct PressStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.86 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+    }
+}
+
+/// A small icon and label close together, for the "where it's playing" line.
+struct SourceLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4) { configuration.icon.font(.system(size: 8.5, weight: .bold)); configuration.title }
     }
 }

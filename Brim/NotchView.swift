@@ -568,6 +568,11 @@ struct WeekStrip: View {
         let cal = Calendar.current
         let start = cal.dateInterval(of: .weekOfYear, for: today)?.start ?? today
         let days = (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+        VStack(alignment: .leading, spacing: 4) {
+        Text(today, format: .dateTime.month(.wide).year())
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.leading, 4)
         HStack(spacing: 0) {
             ForEach(days, id: \.self) { day in
                 let isToday = cal.isDate(day, inSameDayAs: today)
@@ -581,6 +586,7 @@ struct WeekStrip: View {
                 }
                 .frame(maxWidth: .infinity)
             }
+        }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(today, format: .dateTime.weekday(.wide).day().month(.wide)))
@@ -654,7 +660,7 @@ struct ToolsPane: View {
                         Button { model.copy(sw.hex); model.post(Peek(key: "color", symbol: "doc.on.doc", text: "\(sw.hex) copied", duration: 2)) } label: {
                             Circle()
                                 .fill(Color(red: Double(sw.r) / 255, green: Double(sw.g) / 255, blue: Double(sw.b) / 255))
-                                .frame(width: 30, height: 30)
+                                .frame(width: 22, height: 22)
                                 .overlay(Circle().strokeBorder(.white.opacity(0.15)))
                         }
                         .buttonStyle(.plain)
@@ -674,6 +680,7 @@ struct ToolsPane: View {
                 LoadBar(label: "CPU", value: model.cpu)
                 LoadBar(label: "Memory", value: model.memory)
             }
+            .padding(.bottom, 10)    // clear of the notch's rounded bottom edge
         }
     }
 
@@ -708,6 +715,7 @@ struct ToolTileLabel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Image(systemName: symbol).font(.system(size: 16, weight: .medium)).foregroundStyle(active ? Color.accentColor : .white)
+                .frame(height: 22, alignment: .leading)    // same height for every icon, so the titles line up
             Text(title).font(.caption.weight(.semibold))
             Text(detail).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
         }

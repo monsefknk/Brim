@@ -432,6 +432,17 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(CatalogArtwork.searchURL(for: Track(player: .music, title: "", artist: "", isPlaying: false, position: 0, duration: 0)) == nil)
     }
 
+    @Test func sourceLabelAndByline() {
+        var t = Track(player: .music, title: "Demons", artist: "Doja Cat", isPlaying: true, position: 0, duration: 100)
+        #expect(t.sourceLabel == "Apple Music" && t.byline == "Doja Cat")
+        t.album = "Scarlet"
+        #expect(t.byline == "Doja Cat — Scarlet")
+        t.album = "Demons"
+        #expect(t.byline == "Doja Cat")      // a single named after the song adds nothing
+        t.player = .youtubeMusic
+        #expect(t.sourceLabel == "YouTube Music")
+    }
+
     @Test func pausedSongStaysWhileThePlayerIsOpen() {
         let last = Track(player: .music, title: "The One", artist: "Kodaline", isPlaying: true, position: 100, duration: 197)
         let kept = TrackContinuity.resolve(found: nil, previous: last, playerStillOpen: true, positionNow: 104)

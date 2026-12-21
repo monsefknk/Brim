@@ -22,6 +22,19 @@ public struct Track: Equatable, Sendable {
         }
     }
     public var player: Player
+    /// Where it's playing, for a small label: "Apple Music", "Spotify", "YouTube Music · Chrome".
+    public var sourceLabel: String {
+        switch player {
+        case .music: "Apple Music"
+        case .spotify: "Spotify"
+        case .youtubeMusic: browser.map { "YouTube Music · \($0.name)" } ?? "YouTube Music"
+        }
+    }
+    /// The artist, and the album when there is one.
+    public var byline: String {
+        let album = album.trimmingCharacters(in: .whitespaces)
+        return album.isEmpty || album == title ? artist : "\(artist) — \(album)"
+    }
     public var title: String
     public var artist: String
     public var album: String
