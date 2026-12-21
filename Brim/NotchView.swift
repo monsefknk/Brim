@@ -473,7 +473,7 @@ struct MirrorPane: View {
                     LinearGradient(colors: [Color(red: 0.32, green: 0.36, blue: 0.48), Color(red: 0.62, green: 0.5, blue: 0.46)], startPoint: .top, endPoint: .bottom)
                     Image(systemName: "person.fill").font(.system(size: 64)).foregroundStyle(.white.opacity(0.35)).offset(y: 18)
                 case (true, .granted):
-                    CameraPreview(session: model.camera.session).scaleEffect(x: -1, y: 1)
+                    CameraPreview(camera: model.camera).scaleEffect(x: -1, y: 1)
                 case (true, .denied):
                     message("video.slash", "Camera access is off")
                 case (true, .missing):
@@ -504,17 +504,22 @@ struct MirrorPane: View {
     }
 }
 
+/// Hosts the camera's one preview layer. Moving the layer between views never touches the session.
 struct CameraPreview: NSViewRepresentable {
-    let session: AVCaptureSession
+    let camera: Camera
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        let layer = AVCaptureVideoPreviewLayer(session: session)
-        layer.videoGravity = .resizeAspectFill
-        view.layer = layer
         view.wantsLayer = true
+        let layer = camera.previewLayer
+        layer.removeFromSuperlayer()
+        layer.frame = view.bounds
+        view.layer?.addSublayer(layer)
         return view
     }
     func updateNSView(_ nsView: NSView, context: Context) {}
+    static func dismantleNSView(_ nsView: NSView, coordinator: ()) {
+        nsView.layer?.sublayers?.forEach { if $0 is AVCaptureVideoPreviewLayer { $0.removeFromSuperlayer() } }
+    }
 }
 
 /// The right-hand column of the open notch: the date and week, what's playing, and how busy the Mac is.

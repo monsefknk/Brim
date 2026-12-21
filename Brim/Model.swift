@@ -299,23 +299,50 @@ final class BrimModel {
         return max(0, t.duration > 0 ? min(t.duration, p) : p)
     }
 
+    /// AppleScript waits for the player to answer, sometimes for a long while; that waiting happens here,
+    /// one script at a time, never on the main thread that draws the notch.
+    nonisolated static let scripts = DispatchQueue(label: "brim.scripts", qos: .userInitiated)
+    @ObservationIgnored private var refreshing = false
+    @ObservationIgnored private var refreshAgain = false
+
+    /// Runs a script and returns its answer, or nil and whether it failed. Call on `scripts` only.
+    nonisolated static func run(_ source: String) -> (text: String?, data: Data?, failed: Bool) {
+        var error: NSDictionary?
+        let out = NSAppleScript(source: source)?.executeAndReturnError(&error)
+        return (out?.stringValue, out?.data, error != nil)
+    }
+
     func refreshTrack() {
+        if refreshing { refreshAgain = true; return }     // one at a time; a request meanwhile runs once after
+        refreshing = true
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        let players = playerSource.players
+        Self.scripts.async {
+            let (found, hint) = Self.readPlayers(players, running: running)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self.refreshing = false
+                    self.applyTracks(found, hint: hint, running: running)
+                    if self.refreshAgain { self.refreshAgain = false; self.refreshTrack() }
+                }
+            }
+        }
+    }
+
+    nonisolated private static func readPlayers(_ players: [Track.Player], running: Set<String>) -> ([Track], String?) {
         var found: [Track] = []
         var hint: String?
-        for player in playerSource.players {
+        for player in players {
             if let id = player.bundleID {
                 guard running.contains(id) else { continue }
-                var error: NSDictionary?
-                if let out = NSAppleScript(source: NowPlayingParser.script(for: player))?.executeAndReturnError(&error).stringValue,
+                if let out = run(NowPlayingParser.script(for: player)).text,
                    let t = NowPlayingParser.parse(out, player: player) { found.append(t) }
             } else {
                 for browser in Browser.all where running.contains(browser.bundleID) {
-                    var error: NSDictionary?
                     let script = NowPlayingParser.browserScript(browser, javaScript: NowPlayingParser.youtubeMusicJS)
-                    let out = NSAppleScript(source: script)?.executeAndReturnError(&error).stringValue
-                    if let out, let t = NowPlayingParser.parse(out, player: .youtubeMusic, browser: browser) { found.append(t); break }
-                    if error != nil {
+                    let answer = run(script)
+                    if let out = answer.text, let t = NowPlayingParser.parse(out, player: .youtubeMusic, browser: browser) { found.append(t); break }
+                    if answer.failed {
                         hint = browser.dialect == .safari
                             ? "In Safari, turn on Develop › Allow JavaScript from Apple Events."
                             : "In \(browser.name), turn on View › Developer › Allow JavaScript from Apple Events."
@@ -328,6 +355,10 @@ final class BrimModel {
                 }
             }
         }
+        return (found, hint)
+    }
+
+    private func applyTracks(_ found: [Track], hint: String?, running: Set<String>) {
         // Keep a paused song on screen while its player is still open, even if it reports nothing.
         let stillOpen: Bool = {
             guard let last = track, playerSource.players.contains(last.player) else { return false }
@@ -351,16 +382,26 @@ final class BrimModel {
             ? t.browser.map { NowPlayingParser.browserScript($0, javaScript: NowPlayingParser.youtubeMusicJS(command: command)) }
             : NowPlayingParser.appleScript(command, player: t.player)
         guard let script else { return }
-        // Show the change at once; the player's own answer follows a moment later.
+        showCommand(command)
+        Haptics.tap(self, .generic)
+        Self.scripts.async {
+            _ = Self.run(script)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { MainActor.assumeIsolated { self.refreshTrack() } }
+        }
+    }
+
+    /// Shows a command's effect at once; the player's own answer follows a moment later.
+    /// Works out the new value first and writes it once: reading `track` inside a write to it crashed.
+    func showCommand(_ command: PlayerCommand) {
+        guard let t = track else { return }
+        let now = trackPosition(at: .now)
+        var shown = t
         switch command {
-        case .playPause: track?.isPlaying.toggle(); track?.position = trackPosition(at: .now); trackFetchedAt = .now
-        case .seek(let s): track?.position = s; trackFetchedAt = .now
+        case .playPause: shown.isPlaying.toggle(); shown.position = now
+        case .seek(let s): shown.position = s
         case .next, .previous: break
         }
-        var error: NSDictionary?
-        NSAppleScript(source: script)?.executeAndReturnError(&error)
-        Haptics.tap(self, .generic)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { MainActor.assumeIsolated { self.refreshTrack() } }
+        if shown != t { track = shown; trackFetchedAt = .now }
     }
 
     /// Opens the app (or tab) that's playing.
@@ -379,12 +420,13 @@ final class BrimModel {
         guard track.songKey != artworkKey else { return }
         artworkKey = track.songKey
         let key = track.songKey
-        if track.player == .music {
-            var error: NSDictionary?
-            let data = NSAppleScript(source: NowPlayingParser.musicArtworkScript)?.executeAndReturnError(&error).data
-            if let image = data.flatMap(NSImage.init(data:)) { setArtwork(image, key: key); return }
-        }
         Task {
+            if track.player == .music {
+                let data = await withCheckedContinuation { done in
+                    Self.scripts.async { done.resume(returning: Self.run(NowPlayingParser.musicArtworkScript).data) }
+                }
+                if let image = data.flatMap(NSImage.init(data:)) { self.setArtwork(image, key: key); return }
+            }
             // The player's own cover address, or else Apple's catalogue (Music streams have no cover over AppleScript).
             var image: NSImage?
             if let address = track.artworkURL, let url = URL(string: address), url.scheme == "https" {
@@ -550,6 +592,16 @@ enum Haptics {
 /// A capture session for the mirror, configured and run on its own queue (startRunning blocks).
 final class Camera: @unchecked Sendable {
     let session = AVCaptureSession()
+    /// One preview layer for the app's life, joined to the session before it ever runs. Views only host
+    /// it; making a layer per view changed the session's connections on the main thread while
+    /// `startRunning` read them on the camera queue, which crashed.
+    let previewLayer: AVCaptureVideoPreviewLayer
+
+    init() {
+        previewLayer = AVCaptureVideoPreviewLayer(session: session)
+        previewLayer.videoGravity = .resizeAspectFill
+        previewLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+    }
     private let queue = DispatchQueue(label: "brim.camera")
     private var configured = false
     var hasDevice: Bool { AVCaptureDevice.default(for: .video) != nil }

@@ -45,6 +45,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notch = NotchController(model: model)
         model.startClock()
         model.post(Peek(key: "hello", symbol: "sparkles", text: "Brim", duration: 2))
+        if ProcessInfo.processInfo.environment["BRIM_STRESS"] != nil { stress() }
+    }
+
+    /// Debug only: what crashed before, fast. Flips the camera tab on and off, and presses
+    /// play/pause on a made-up song (on screen only, no player is told).
+    private func stress() {
+        let tabs: [BrimModel.Tab] = [.mirror, .tools, .mirror, .player, .mirror, .shelf]
+        model.isOpen = true
+        for i in 0..<60 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(i) * 0.12) { [model] in
+                MainActor.assumeIsolated {
+                    model.tab = tabs[i % tabs.count]
+                    if model.track == nil || model.track?.title != "Stress" {
+                        model.track = Track(player: .music, title: "Stress", artist: "Test", isPlaying: true, position: 10, duration: 200)
+                    }
+                    model.showCommand(i % 3 == 0 ? .seek(42) : .playPause)
+                    if i == 59 { NotchController.log("brim: stress done"); exit(0) }
+                }
+            }
+        }
     }
 }
 
