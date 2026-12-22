@@ -65,7 +65,10 @@ final class BrimModel {
     var openToPlayer = true { didSet { defaults?.set(openToPlayer, forKey: "openToPlayer") } }
     /// A tiny cover and level meter beside the closed notch while music plays.
     var musicInNotch = true { didSet { defaults?.set(musicInNotch, forKey: "musicInNotch"); if musicInNotch { refreshTrack() }; tick() } }
-    var batteryInNotch = true { didSet { defaults?.set(batteryInNotch, forKey: "batteryInNotch"); tick() } }
+    /// Off: nothing shows on screen until the pointer reaches the notch. On: what's playing, the
+    /// timer, levels, reminders and short messages rest beside it.
+    var showsWhileClosed = false { didSet { defaults?.set(showsWhileClosed, forKey: "showsWhileClosed"); tick() } }
+    var accent = Accent.system { didSet { defaults?.set(accent.saved, forKey: "accent"); Theme.shared.use(accent) } }
     var battery: BatteryReading?
     var cameraAccess = CameraAccess.unknown
     @ObservationIgnored let camera = Camera()
@@ -83,7 +86,8 @@ final class BrimModel {
     var trackFetchedAt = Date.now
     /// The cover of the current song, and a colour taken from it for the player's glow.
     var artwork: NSImage?
-    var artworkTint: Color = Palette.lavender
+    var coverTint: Color?
+    var artworkTint: Color { coverTint ?? Palette.accent }
     @ObservationIgnored private var artworkGate = FetchGate()
     /// Brightness changes are ignored until then: plugging in or out can change it by itself.
     @ObservationIgnored var quietLevelsUntil = Date.distantPast
@@ -97,7 +101,6 @@ final class BrimModel {
 
     private var queue = PeekQueue()
     private var clock: Timer?
-    private var batteryAlerts = BatteryAlerts()
     private var announced: [String: Set<Int>] = [:]
     private var lastEventLoad = Date.distantPast
     @ObservationIgnored private let store = EKEventStore()
@@ -119,7 +122,9 @@ final class BrimModel {
         if let a = defaults.string(forKey: "artworkStyle").flatMap(ArtworkStyle.init) { artworkStyle = a }
         if defaults.object(forKey: "musicInNotch") != nil { musicInNotch = defaults.bool(forKey: "musicInNotch") }
         if defaults.object(forKey: "openToPlayer") != nil { openToPlayer = defaults.bool(forKey: "openToPlayer") }
-        if defaults.object(forKey: "batteryInNotch") != nil { batteryInNotch = defaults.bool(forKey: "batteryInNotch") }
+        showsWhileClosed = defaults.bool(forKey: "showsWhileClosed")
+        accent = Accent(saved: defaults.string(forKey: "accent"))
+        Theme.shared.use(accent)
         if defaults.object(forKey: "showLyrics") != nil { showLyrics = defaults.bool(forKey: "showLyrics") }
         if defaults.object(forKey: "levelBars") != nil { levelBars = defaults.bool(forKey: "levelBars") }
         if defaults.object(forKey: "headphonePopups") != nil { headphonePopups = defaults.bool(forKey: "headphonePopups") }
@@ -192,17 +197,12 @@ final class BrimModel {
             // so YouTube Music is read every 2 s while the notch is open.
             if whole % (playerSource == .youtubeMusic ? 2 : 15) == 0 { refreshTrack() }
         }
-        // Music playing rests beside the notch; otherwise the battery level, when nothing else is there.
+        // Music playing rests beside the notch.
         let musicShows = musicInNotch && !timer.isRunning && track?.isPlaying == true
         if musicShows {
             queue.post(Peek(key: "music", symbol: "music.note", text: "", priority: .ambient, duration: nil))
         } else {
             queue.remove(key: "music")
-        }
-        if batteryInNotch, !timer.isRunning, !musicShows, let b = battery {
-            queue.post(Peek(key: "battery", symbol: b.symbol, text: "\(b.percent)%", priority: .ambient, duration: nil))
-        } else {
-            queue.remove(key: "battery")
         }
         if at.timeIntervalSince(lastEventLoad) > 300 { loadEvents() }   // the store also notifies on changes
         remindMeetings(at: at)
@@ -214,8 +214,12 @@ final class BrimModel {
     }
 
     private func publishPeek(at date: Date) {
+        if !showsWhileClosed { queue = PeekQueue() }     // dropped, not saved up for later
         let p = queue.current(at: date)
-        if p != peek { peek = p }
+        if p != peek {
+            if p?.key != peek?.key { NotchController.log("brim: beside the notch: \(p?.key ?? "nothing")") }
+            peek = p
+        }
         scheduleClock()
     }
 
@@ -286,8 +290,7 @@ final class BrimModel {
         defaults?.set(try? JSONEncoder().encode(shelf), forKey: "shelf")
     }
 
-    /// Reads the internal battery through IOKit's public power-source API. Peeks when the charger is
-    /// connected or removed, and warns at 20, 10 and 5 percent.
+    /// Reads the internal battery through IOKit's public power-source API, for the open notch.
     func checkPower() {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef],
@@ -299,12 +302,6 @@ final class BrimModel {
         defer { if battery != reading { battery = reading } }
         if let last = battery, last.pluggedIn != reading.pluggedIn {
             quietLevelsUntil = .now.addingTimeInterval(2)
-            post(Peek(key: "power", symbol: reading.pluggedIn ? "bolt.fill" : "powerplug",
-                      text: reading.pluggedIn ? "Charging \(reading.percent)%" : "On battery", priority: .info, duration: 3))
-        }
-        if let mark = batteryAlerts.check(reading) {
-            post(Peek(key: "lowBattery", symbol: "battery.25percent", text: "Battery \(mark)%", priority: .alert, duration: 6))
-            Haptics.tap(self, .generic)
         }
     }
 
@@ -468,7 +465,7 @@ final class BrimModel {
         guard key == artworkGate.key else { return }    // a newer song arrived meanwhile
         NotchController.log("brim: cover for \(key): \(image.map { "\(Int($0.size.width))×\(Int($0.size.height))" } ?? "none")")
         artwork = image
-        artworkTint = image.flatMap(Self.tint(of:)) ?? Palette.lavender
+        coverTint = image.flatMap(Self.tint(of:))
     }
 
     /// The cover's average colour, made bright enough to glow on black.

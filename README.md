@@ -10,17 +10,18 @@
 Brim turns the notch into a small workspace. Hover over it and it opens onto a **music player**: the
 song's cover on a spinning record (or as a plain cover, if you prefer), with play, skip and a
 progress bar you can drag, for Apple Music, Spotify or YouTube Music. Beside it are a focus timer, a file
-shelf, your next meetings, a notepad and a small camera mirror, with your battery level always in view. While it's closed, short "peeks" appear beside it, and a thin
-line traces the notch's edge as your focus session runs. On a Force Touch trackpad you feel a soft tick
-as it opens; swipe up with two fingers to put it away.
+shelf, your next meetings, a notepad and a small camera mirror, with your battery level in the corner.
+While it's closed it stays empty: nothing is on screen until you go to it. If you'd rather have what's
+playing, volume, reminders and a running timer beside it, that's one switch in Settings. On a Force
+Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to put it away.
 
 | The player, with the cover on a spinning record | Or as a still album cover |
 |---|---|
 | ![](screenshots/open-player.png) | ![](screenshots/open-player-cover.png) |
 
-| Closed, while music plays: the cover on the left, a level meter on the right | |
+| With "Show things beside the closed notch" on: music | And a running focus timer |
 |---|---|
-| ![](screenshots/closed-music.png) | |
+| ![](screenshots/closed-music.png) | ![](screenshots/closed-timer.png) |
 
 | Settings: General | Settings: Music |
 |---|---|
@@ -30,22 +31,23 @@ as it opens; swipe up with two fingers to put it away.
 
 <p align="center"><img src="screenshots/open.gif" width="600" alt="The notch opening into the focus timer"></p>
 
-| Closed: the timer peeks out, progress traced along the edge | Closed: plugging in the charger |
-|---|---|
-| ![](screenshots/closed-timer.png) | ![](screenshots/closed-charging.png) |
-
 | Next up: meetings with a Join button | Notes |
 |---|---|
 | ![](screenshots/open-next.png) | ![](screenshots/open-notes.png) |
 | **Tools**: keep awake, colour picker, screenshot | |
 | ![](screenshots/open-tools.png) | |
-| **Mirror** (placeholder image, not a camera frame) | **Battery** beside the notch when nothing else is |
-| ![](screenshots/open-mirror.png) | ![](screenshots/closed-battery.png) |
+| **Mirror** (placeholder image, not a camera frame) | |
+| ![](screenshots/open-mirror.png) | |
 
 <p align="center"><img src="screenshots/open-shelf.png" width="600" alt="The shelf holding five files"></p>
 
 ## Features
 
+- **Empty until you want it**: the closed notch shows nothing. **Show things beside the closed notch**
+  (Settings › General) turns on what's marked *beside the notch* below, plus the running timer, meeting
+  reminders and short messages.
+- **Your colour**: the same accent as macOS, one of seven that suit a black notch, or any other. Colours
+  too dark to see on black are lightened just enough.
 - **Music player**, the first screen when the notch opens. Pick the source in **Settings › Music**:
   - **Automatic**: whichever of Apple Music or Spotify is playing.
   - **Apple Music** or **Spotify** only.
@@ -57,18 +59,17 @@ as it opens; swipe up with two fingers to put it away.
   turning at 33⅓ rpm, with a tonearm that lowers while it plays) or a still **Album Cover**. Either way
   the player picks up a glow from the cover's colours. Drag the progress bar to seek. Click the cover to
   open the player app. **Open the notch on the player** can be turned off if you'd rather the notch remember
-  your last tab. With **What's playing** beside the closed notch (Settings › General), a tiny cover and level meter sit beside the
-  closed notch while Music or Spotify plays (they update from the players' own change notifications,
+  your last tab. *Beside the notch*, a tiny cover and level meter show while Music or Spotify plays (they update from the players' own change notifications,
   so nothing is polled).
 - **Lyrics**: the line being sung sits under the artist, in the cover's colour. Timed lyrics come
   from [LRCLIB](https://lrclib.net), a free, open lyrics database; Brim sends it only the song's title,
   artist, album and length. If that exact song isn't there, it searches by title and artist and takes a
   version only if its length matches. Turn it off in Settings › Music.
-- **Slim volume and brightness bar** beside the closed notch whenever either changes. Volume comes
+- **Slim volume and brightness bar** *beside the notch* whenever either changes. Volume comes
   from Core Audio change events, brightness from the built-in display's registry entry, which announces
   every change (Apple silicon Macs). The light sensor's slow drift, dimming and wake-ups stay quiet.
   (macOS's own grey box still appears too: only private hacks can hide it.)
-- **Headphones**: when AirPods or other Bluetooth headphones become the output, a pop-up shows them,
+- **Headphones**: when AirPods or other Bluetooth headphones become the output, they show *beside the notch*,
   then their battery (left, right and case for AirPods).
 
   <img src="screenshots/closed-volume.png" width="640" alt="A slim volume bar beside the notch">
@@ -86,14 +87,14 @@ as it opens; swipe up with two fingers to put it away.
 - **A calm layout**: icon tabs (names on hover), the player on its own with nothing beside it, and a
   side column on the other tabs that holds only the week, what's playing and what's next.
 - **Focus timer**: 25-minute sessions, short breaks, and a long break after every fourth session. The
-  remaining time peeks out beside the notch, and the progress line fills along its edge. It keeps
-  counting across relaunches.
+  remaining time and a progress line along the edge show *beside the notch*. It keeps counting across
+  relaunches.
 - **Shelf**: drop files on the notch to park them, then drag them out into any app. The right-click
   menu has Open, Show in Finder, AirDrop, Copy Path and Remove. Files that no longer exist are
   forgotten; files on a disk that's only disconnected stay.
 - **Next up** (optional, asks for Calendar access): what's on now and next, with a **Join** button when
-  the event has a Zoom, Meet, Teams, Webex or FaceTime link. A reminder peeks out 10, 5 and 1 minutes
-  before.
+  the event has a Zoom, Meet, Teams, Webex or FaceTime link. A reminder peeks out *beside the notch* 10,
+  5 and 1 minutes before.
 - **Notes**: a scratchpad in the notch, saved as you type.
 - **Glance column**: beside every tab but the player, on the right. It has this week with today marked,
   what's playing as one line (tap it for the player), and your next meeting. Brim asks a player over
@@ -103,19 +104,17 @@ as it opens; swipe up with two fingers to put it away.
   to copy it again, or right-click for RGB. **Screenshot** copies an area to the clipboard.
 - **Mirror**: a small, mirrored camera preview for checking yourself before a call. The camera runs
   only while the Mirror tab is on screen, and stops the moment the notch closes or you switch tabs.
-- **Battery**: the percentage sits beside the notch when nothing else is showing, and in the open
-  header with time left ("4:23 left", "Full in 0:40", or "On hold" while macOS holds the charge for
-  Optimized Battery Charging or a charge limit; hover for the explanation).
-  Low-battery warnings come at 20, 10 and 5 percent, once each per discharge; plugging in re-arms them.
+- **Battery**: in the open notch's corner; hover over it for the time left, or why macOS is holding the
+  charge (Optimized Battery Charging or a charge limit).
 - **Gestures and feel**: hover to open, with a trackpad tick. Two-finger swipe **up** closes it, and it
   stays closed while your pointer rests there. Swipe **down** on the notch opens it at once, and
   **left** or **right** turns to the next or previous tab.
 - **⌃⌥B** opens or closes it from the keyboard. Carbon hot keys need no Accessibility permission.
 - **Settings window**: the menu bar icon has just two items, **Settings…** (⌘,) and **Quit Brim**.
-  Settings has General (login, trackpad feedback, what shows beside the notch, calendar, shortcuts,
+  Settings has General (login, trackpad feedback, colour, what shows beside the notch, calendar, shortcuts,
   shelf), Music (source, and the artwork style with a live preview of each) and Focus (session length).
-- **Peeks**: charger connected or removed, session finished, files added. A priority queue decides
-  which one shows.
+- **Peeks** *beside the notch*: session finished, files added, meetings. A priority queue decides which
+  one shows.
 - Works on Macs **without** a notch too: it draws a menu-bar-height pill at the top centre.
 - An agent app with a menu bar item and no Dock icon.
 
@@ -154,10 +153,10 @@ as it opens; swipe up with two fingers to put it away.
   up. Mouse wheels work too.
 - **Meeting reminders** fire at the latest mark that's due. A Mac waking at T-3 gets one "5 min"
   reminder, not a backlog of stale ones.
-- **Peeks** start their clock only when shown. A charging peek hidden behind "Focus done" still gets
-  its full three seconds afterwards.
+- **Peeks** start their clock only when shown. A message hidden behind "Focus done" still gets its full
+  three seconds afterwards.
 
-All of this logic is in `BrimKit`, as pure value types with injected time. **73 tests**:
+All of this logic is in `BrimKit`, as pure value types with injected time. **74 tests**:
 
 ```bash
 cd BrimKit && swift test

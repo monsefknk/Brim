@@ -158,7 +158,7 @@ final class NotchController {
 
     private func install() {
         let w = geometry.window
-        let layout = NotchLayout(window: w.size, notch: geometry.closed.size, notchCenterX: geometry.closed.midX - w.minX)
+        let layout = NotchLayout(window: w.size, open: geometry.open.size, notch: geometry.closed.size, notchCenterX: geometry.closed.midX - w.minX)
         panel.contentView = NSHostingView(rootView: NotchView(model: model, layout: layout))
         panel.setFrame(w, display: true)
     }

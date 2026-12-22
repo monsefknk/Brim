@@ -8,7 +8,9 @@ public struct NotchGeometry: Equatable, Sendable {
     public var closed: CGRect
     public var hasHardwareNotch: Bool
 
-    public static let openSize = CGSize(width: 620, height: 220)
+    public static let openSize = CGSize(width: 620, height: 240)
+    /// Room around the open panel for its shadow. Without it the shadow ends in a hard edge.
+    public static let shadowRoom = CGSize(width: 36, height: 44)
     /// Extra margin around the closed notch that still counts as "hovering", so it's easy to hit.
     public static let hoverMargin: CGFloat = 8
 
@@ -37,8 +39,11 @@ public struct NotchGeometry: Equatable, Sendable {
         return CGRect(x: x, y: screen.maxY - s.height, width: s.width, height: s.height)
     }
 
-    /// The window: big enough for the open state. It ignores the mouse except where `isHot` says.
-    public var window: CGRect { open }
+    /// The window: the open panel and its shadow. It ignores the mouse except where `isHot` says.
+    public var window: CGRect {
+        let o = open, room = Self.shadowRoom
+        return CGRect(x: o.minX - room.width, y: o.minY - room.height, width: o.width + 2 * room.width, height: o.height + room.height)
+    }
 
     /// Whether a mouse position should open (or keep open) the notch.
     public func isHot(_ p: CGPoint, isOpen: Bool) -> Bool {

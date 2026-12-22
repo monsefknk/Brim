@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// Layout numbers, in the window's SwiftUI coordinates (origin top-left).
 struct NotchLayout {
     var window: CGSize
+    var open: CGSize           // the open panel; the window around it leaves room for the shadow
     var notch: CGSize          // the hardware notch (or pill)
     var notchCenterX: CGFloat  // relative to the window
 
@@ -22,7 +23,7 @@ struct NotchLayout {
     func rect(expansion e: CGFloat, wing: CGFloat) -> CGRect {
         let closedW = notch.width + 2 * wing + 2 * flare(0)
         let closed = CGRect(x: notchCenterX - closedW / 2, y: 0, width: closedW, height: notch.height)
-        let open = CGRect(x: notchCenterX - window.width / 2, y: 0, width: window.width, height: window.height)
+        let open = CGRect(x: notchCenterX - self.open.width / 2, y: 0, width: self.open.width, height: self.open.height)
         return CGRect(x: closed.minX + (open.minX - closed.minX) * e, y: 0,
                       width: closed.width + (open.width - closed.width) * e,
                       height: closed.height + (open.height - closed.height) * e)
@@ -67,8 +68,8 @@ struct NotchView: View {
                 .offset(x: r.minX)
             if model.timer.isRunning || !model.timer.isIdle {
                 ProgressTrace(rect: r, flare: flare, corner: corner, fraction: model.timer.progress(at: model.now))
-                    .stroke(model.timer.phase == .focus ? Palette.lavender : Palette.peach, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    .opacity(model.timer.isRunning ? 1 : 0.5)
+                    .stroke(model.timer.phase == .focus ? Palette.accent : Palette.peach, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .opacity((model.timer.isRunning ? 1 : 0.5) * (model.showsWhileClosed ? 1 : e))
             }
             if e < 0.5, let peek = model.peek {
                 Group {
@@ -136,9 +137,7 @@ struct NotchView: View {
     }
 
     private func peekColor(_ peek: Peek) -> Color {
-        if peek.key == "lowBattery" || (peek.key == "battery" && model.battery?.isLow == true) { return .red }
-        if peek.key == "battery", model.battery?.pluggedIn == true { return Palette.lavender }
-        return peek.priority == .alert ? Palette.lavender : .white
+        peek.priority == .alert ? Palette.accent : .white
     }
 
     // MARK: Open
@@ -161,7 +160,7 @@ struct NotchView: View {
                 }
                 Spacer()
                 if let a = model.awake {
-                    Image(systemName: "cup.and.saucer.fill").font(.caption).foregroundStyle(Palette.lavender)
+                    Image(systemName: "cup.and.saucer.fill").font(.caption).foregroundStyle(Palette.accent)
                         .help(a.label(at: model.now)).accessibilityLabel(a.label(at: model.now))
                 }
                 if let b = model.battery { BatteryBadge(reading: b) }
@@ -265,7 +264,7 @@ struct FocusPane: View {
             ZStack {
                 Circle().stroke(.white.opacity(0.1), lineWidth: 6)
                 Circle().trim(from: 0, to: t.progress(at: now))
-                    .stroke(t.phase == .focus ? Palette.lavender : Palette.peach, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .stroke(t.phase == .focus ? Palette.accent : Palette.peach, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text(FocusTimer.clock(t.remaining(at: now)))
                     .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
@@ -278,7 +277,7 @@ struct FocusPane: View {
                 Text(t.phase.title).font(.title3.weight(.semibold))
                 HStack(spacing: 6) {
                     ForEach(0..<4, id: \.self) { i in
-                        Circle().fill(i < t.completedFocus % 4 ? Palette.lavender : .white.opacity(0.15)).frame(width: 8, height: 8)
+                        Circle().fill(i < t.completedFocus % 4 ? Palette.accent : .white.opacity(0.15)).frame(width: 8, height: 8)
                     }
                     Text(t.completedFocus == 1 ? "1 session done" : "\(t.completedFocus) sessions done").font(.caption).foregroundStyle(.secondary).padding(.leading, 4)
                 }
@@ -301,7 +300,7 @@ struct ShelfPane: View {
     var body: some View {
         if model.shelf.items.isEmpty {
             VStack(spacing: 8) {
-                Image(systemName: "tray.and.arrow.down").font(.system(size: 30)).foregroundStyle(model.dropTargeted ? Palette.lavender : .secondary)
+                Image(systemName: "tray.and.arrow.down").font(.system(size: 30)).foregroundStyle(model.dropTargeted ? Palette.accent : .secondary)
                 Text("Drop files on the notch to keep them here").font(.callout.weight(.medium))
                 Text("Drag them out again into any app or folder.").font(.caption).foregroundStyle(.secondary)
             }
@@ -321,7 +320,7 @@ struct ShelfPane: View {
                     Button { model.airDrop(model.shelf.items.map(\.path)) } label: {
                         Label("AirDrop", systemImage: "dot.radiowaves.up.forward")
                     }
-                    .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Palette.lavender)
+                    .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Palette.accent)
                     .help("Send everything on the shelf with AirDrop")
                     Button("Clear") { model.shelf.removeAll() }.buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         .padding(.leading, 10)
@@ -417,7 +416,7 @@ struct EventRow: View {
             }
             Spacer()
             Text(Agenda.relative(event, at: now)).font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(live ? Palette.lavender : .secondary)
+                .foregroundStyle(live ? Palette.accent : .secondary)
             if let url = event.joinURL {
                 Button("Join") { NSWorkspace.shared.open(url) }
                     .buttonStyle(ProminentStyle(compact: true))
@@ -472,7 +471,7 @@ struct BatteryBadge: View {
             Text("\(reading.percent)%").monospacedDigit()
             Image(systemName: reading.symbol)
                 .symbolRenderingMode(.palette)
-                .foregroundStyle(reading.isLow ? .red : reading.pluggedIn ? Palette.lavender : .white, .white.opacity(0.5))
+                .foregroundStyle(reading.isLow ? .red : reading.pluggedIn ? Palette.accent : .white, .white.opacity(0.5))
         }
         .font(.caption.weight(.medium))
         .foregroundStyle(.secondary)
@@ -604,7 +603,7 @@ struct WeekStrip: View {
                         .font(.system(size: 11, weight: isToday ? .bold : .regular).monospacedDigit())
                         .foregroundStyle(isToday ? .black : .secondary)
                         .frame(width: 20, height: 20)
-                        .background(isToday ? Palette.lavender : .clear, in: .circle)
+                        .background(isToday ? Palette.accent : .clear, in: .circle)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -655,7 +654,7 @@ struct LoadBar: View {
             Text(label).font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary).fixedSize()
             GeometryReader { g in
                 Capsule().fill(.white.opacity(0.1))
-                Capsule().fill(value > 0.85 ? Palette.peach : Palette.lavender.opacity(0.85)).frame(width: max(3, g.size.width * value))
+                Capsule().fill(value > 0.85 ? Palette.peach : Palette.accent.opacity(0.85)).frame(width: max(3, g.size.width * value))
             }
             .frame(height: 4)
             Text(value, format: .percent.precision(.fractionLength(0))).font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary).fixedSize()
@@ -736,7 +735,7 @@ struct ToolTileLabel: View {
     @State private var hovering = false
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 16, weight: .medium)).foregroundStyle(active ? Palette.lavender : .white)
+            Image(systemName: symbol).font(.system(size: 16, weight: .medium)).foregroundStyle(active ? Palette.accent : .white)
                 .frame(height: 22, alignment: .leading)    // same height for every icon, so the titles line up
             Text(title).font(.caption.weight(.semibold))
             Text(detail).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
@@ -745,7 +744,7 @@ struct ToolTileLabel: View {
         .padding(.leading, 10).padding(.top, 9)
         .frame(width: 112, height: 78, alignment: .topLeading)
         .background(.white.opacity(active ? 0.14 : hovering ? 0.11 : 0.07), in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(active ? Palette.lavender.opacity(0.6) : .clear))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(active ? Palette.accent.opacity(0.6) : .clear))
         .onHover { hovering = $0 }
     }
 }

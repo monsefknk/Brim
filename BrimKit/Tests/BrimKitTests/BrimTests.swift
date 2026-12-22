@@ -35,6 +35,14 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(mbp.hotZone.contains(mbp.closed))
     }
 
+    @Test func windowLeavesRoomForTheShadow() {
+        let w = mbp.window, o = mbp.open
+        #expect(o.size == NotchGeometry.openSize && w.midX == o.midX && w.maxY == o.maxY)
+        // The shadow fades over about twice its 14-point radius, 6 points lower.
+        #expect(o.minX - w.minX >= 28 && w.maxX - o.maxX >= 28 && o.minY - w.minY >= 34)
+        #expect(!mbp.isHot(CGPoint(x: o.minX - 10, y: 900), isOpen: true))    // clicks on the shadow pass through
+    }
+
     @Test func openPanelStaysOnNarrowScreens() {
         let g = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 400, height: 300), safeAreaTop: 0, leftArea: nil, rightArea: nil, menuBarHeight: 24)
         #expect(g.open.minX == 0 || g.open.maxX <= 400)
@@ -365,21 +373,6 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(BatteryReading(percent: 60, pluggedIn: false, charging: false, minutesToEmpty: -1).detail == nil)
     }
 
-    @Test func lowBatteryWarnsOncePerMark() {
-        var a = BatteryAlerts(), fired: [Int] = []
-        for p in stride(from: 30, through: 3, by: -1) {
-            if let m = a.check(BatteryReading(percent: p, pluggedIn: false, charging: false)) { fired.append(m) }
-        }
-        #expect(fired == [20, 10, 5])
-    }
-
-    @Test func aBigDropWarnsOnceAndChargingRearms() {
-        var a = BatteryAlerts()
-        #expect(a.check(BatteryReading(percent: 8, pluggedIn: false, charging: false)) == 10)
-        #expect(a.check(BatteryReading(percent: 7, pluggedIn: false, charging: false)) == nil)
-        _ = a.check(BatteryReading(percent: 7, pluggedIn: true, charging: true))
-        #expect(a.check(BatteryReading(percent: 19, pluggedIn: false, charging: false)) == 20)
-    }
 }
 
 @Suite struct NowPlayingTests {
@@ -671,5 +664,24 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         w.quiet(until: t0 + 3)
         let seen = shown(&w, [(0.2, 1, 0), (0.8, 2, 0), (0.86, 4, 0)])
         #expect(seen == [false, false, true])
+    }
+}
+
+@Suite struct AccentTests {
+    @Test func choiceSurvivesARelaunch() {
+        let pink = Accent.custom(Accent.presets[2].swatch)
+        #expect(Accent(saved: pink.saved) == pink && pink.name == "Pink")
+        #expect(Accent(saved: Accent.system.saved) == .system && Accent(saved: nil) == .system)
+        #expect(Accent.custom(Swatch(r: 1, g: 2, b: 3)).name == "Custom (#010203)")
+        #expect(Swatch(hex: "nope") == nil && Swatch(hex: "#12345") == nil)
+    }
+
+    @Test func darkColoursAreLightenedForTheBlackNotch() {
+        for p in Accent.presets { #expect(p.swatch.visibleOnBlack == p.swatch) }
+        for dark in [Swatch(r: 0, g: 0, b: 0), Swatch(r: 0, g: 0, b: 180), Swatch(r: 80, g: 0, b: 40)] {
+            let seen = dark.visibleOnBlack
+            #expect((seen.luminance + 0.05) / 0.05 >= 4.5)
+            #expect(seen.b >= seen.g)                                         // still the same kind of colour
+        }
     }
 }

@@ -2,10 +2,53 @@ import AppKit
 import BrimKit
 import SwiftUI
 
-/// Brim's colours: lavender for focus and anything you can act on, peach for breaks and warnings.
+/// Brim's colours: the accent (chosen in Settings) for focus and anything you can act on, peach for
+/// breaks and warnings.
+@MainActor
 enum Palette {
-    static let lavender = Color(red: 0.631, green: 0.588, blue: 1.0)   // #A196FF
+    static var accent: Color { Theme.shared.accent }
+    /// Text on top of the accent.
+    static var onAccent: Color { Theme.shared.swatch.prefersDarkText ? Color(white: 0.08) : .white }
     static let peach = Color(red: 1.0, green: 0.702, blue: 0.541)      // #FFB38A
+}
+
+/// The accent in use. Views read it through `Palette`, so they redraw when it changes.
+@MainActor @Observable
+final class Theme {
+    static let shared = Theme()
+    /// Lavender until a choice is loaded, which is also what the README's pictures use.
+    private(set) var swatch = Accent.presets[0].swatch
+    @ObservationIgnored private var choice: Accent?
+    var accent: Color { Color(swatch) }
+
+    private init() {
+        NotificationCenter.default.addObserver(forName: NSColor.systemColorsDidChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { if let choice = Theme.shared.choice { Theme.shared.use(choice) } }
+        }
+    }
+
+    func use(_ accent: Accent) {
+        choice = accent
+        let wanted: Swatch = switch accent {
+        case .system: Self.macOS
+        case .custom(let s): s
+        }
+        if swatch != wanted.visibleOnBlack { swatch = wanted.visibleOnBlack }
+    }
+
+    /// The accent colour set in System Settings › Appearance.
+    static var macOS: Swatch { Swatch(.controlAccentColor) ?? Accent.presets[0].swatch }
+}
+
+extension Swatch {
+    init?(_ color: NSColor) {
+        guard let c = color.usingColorSpace(.sRGB) else { return nil }
+        self.init(red: Double(c.redComponent), green: Double(c.greenComponent), blue: Double(c.blueComponent))
+    }
+}
+
+extension Color {
+    init(_ s: Swatch) { self.init(red: Double(s.r) / 255, green: Double(s.g) / 255, blue: Double(s.b) / 255) }
 }
 
 /// The menu bar glyph: the logo as an outline, drawn as a template so it follows the menu bar's colour.
@@ -61,7 +104,7 @@ struct SettingsView: View {
             about.tabItem { Label("About", systemImage: "info.circle") }.tag(Pane.about)
         }
         .frame(width: 520, height: 440)
-        .tint(Palette.lavender)
+        .tint(Palette.accent)
     }
 
     // MARK: General
@@ -72,11 +115,22 @@ struct SettingsView: View {
                 Toggle("Open at login", isOn: $model.opensAtLogin)
                 Toggle("Trackpad feedback when the notch opens", isOn: $model.haptics)
             }
-            Section("Beside the closed notch") {
-                Toggle("Battery percentage", isOn: $model.batteryInNotch)
-                Toggle("What's playing", isOn: $model.musicInNotch)
-                Toggle("Slim bar for volume and brightness", isOn: $model.levelBars)
-                Toggle("Headphones connecting, with AirPods battery", isOn: $model.headphonePopups)
+            Section {
+                AccentRow(accent: $model.accent)
+            } footer: {
+                Text("For the timer, today's date, buttons and the charging symbol.").foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Show things beside the closed notch", isOn: $model.showsWhileClosed.animation())
+                if model.showsWhileClosed {
+                    Toggle("What's playing", isOn: $model.musicInNotch)
+                    Toggle("Slim bar for volume and brightness", isOn: $model.levelBars)
+                    Toggle("Headphones connecting, with AirPods battery", isOn: $model.headphonePopups)
+                }
+            } footer: {
+                Text(model.showsWhileClosed ? "Also the running timer, meeting reminders and short messages."
+                     : "The notch stays empty until you move the pointer to it. That includes meeting reminders and the timer.")
+                    .foregroundStyle(.secondary)
             }
             Section {
                 Toggle("Show my calendar", isOn: Binding(get: { model.calendarAccess == .granted }, set: { model.setCalendar($0) }))
@@ -193,6 +247,46 @@ struct SettingsView: View {
     }
 }
 
+/// The colour choice: macOS's own, a few that look good on black, or any other.
+private struct AccentRow: View {
+    @Binding var accent: Accent
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 9) {
+                dot(.system, Color(Theme.macOS), symbol: "laptopcomputer")
+                Divider().frame(height: 18)
+                ForEach(Accent.presets) { p in dot(.custom(p.swatch), Color(p.swatch)) }
+                ColorPicker("Any other colour", selection: Binding(
+                    get: { Palette.accent },
+                    set: { if let s = Swatch(NSColor($0)) { accent = .custom(s) } }
+                ), supportsOpacity: false)
+                .labelsHidden()
+                .help("Any other colour")
+            }
+        } label: {
+            Text("Colour")
+            Text(accent.name)
+        }
+    }
+
+    private func dot(_ choice: Accent, _ color: Color, symbol: String? = nil) -> some View {
+        let selected = accent == choice
+        return Button { accent = choice } label: {
+            Circle().fill(color)
+                .overlay { if let symbol { Image(systemName: symbol).font(.system(size: 8, weight: .bold)).foregroundStyle(.white) } }
+                .frame(width: 19, height: 19)
+                .overlay(Circle().strokeBorder(.primary.opacity(0.15)))
+                .padding(3)
+                .overlay(Circle().strokeBorder(selected ? Color.primary : .clear, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+        .help(choice.name)
+        .accessibilityLabel(choice.name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
 /// A preview card for each artwork style.
 private struct ArtworkChoice: View {
     var style: ArtworkStyle
@@ -213,7 +307,7 @@ private struct ArtworkChoice: View {
                 .frame(width: 150, height: 104)
                 .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(selected ? Palette.lavender : .clear, lineWidth: 2.5))
+                    .strokeBorder(selected ? Palette.accent : .clear, lineWidth: 2.5))
                 Text(style.label).font(.callout.weight(selected ? .semibold : .regular))
             }
         }
@@ -222,16 +316,16 @@ private struct ArtworkChoice: View {
     }
 }
 
-/// The one filled button style: lavender with dark text, which reads better than white on a light accent.
+/// The one filled button style: the accent, with dark or white text, whichever reads better on it.
 struct ProminentStyle: ButtonStyle {
     var compact = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: compact ? 12 : 13, weight: .semibold))
-            .foregroundStyle(Color(white: 0.08))
+            .foregroundStyle(Palette.onAccent)
             .padding(.horizontal, compact ? 10 : 14)
             .padding(.vertical, compact ? 4 : 7)
-            .background(Palette.lavender.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(Palette.accent.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
     }
 }

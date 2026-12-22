@@ -49,11 +49,11 @@ final class LevelWatcher {
         guard device != kAudioObjectUnknown else { return }
         AudioObjectAddPropertyListener(device, &volume, outputLevelChanged, nil)
         AudioObjectAddPropertyListener(device, &mute, outputLevelChanged, nil)
-        if announce, Self.isBluetooth(device), model.headphonePopups { announceHeadphones(Self.name(of: device)) }
+        if announce, Self.isBluetooth(device), model.showsWhileClosed, model.headphonePopups { announceHeadphones(Self.name(of: device)) }
     }
 
     fileprivate func volumeChanged(on changed: AudioObjectID) {
-        guard changed == device, Date.now > quietUntil, model.levelBars, let v = Self.volume(of: device) else { return }
+        guard changed == device, Date.now > quietUntil, model.showsWhileClosed, model.levelBars, let v = Self.volume(of: device) else { return }
         let muted = Self.isMuted(device) || v < 0.005
         NotchController.log("brim: volume \(Int((v * 100).rounded()))%\(muted ? " muted" : "")")
         let symbol = muted ? "speaker.slash.fill" : v < 0.34 ? "speaker.wave.1.fill" : v < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
@@ -178,7 +178,7 @@ final class LevelWatcher {
     private func brightnessChanged() {
         guard let b = readBrightness() else { return }
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-        guard brightness.feed(b, idle: idle, at: .now), Date.now > model.quietLevelsUntil, model.levelBars else { return }
+        guard brightness.feed(b, idle: idle, at: .now), Date.now > model.quietLevelsUntil, model.showsWhileClosed, model.levelBars else { return }
         NotchController.log("brim: brightness \(Int((b * 100).rounded()))%")
         model.post(Peek(key: "level", symbol: b < 0.5 ? "sun.min.fill" : "sun.max.fill", text: "\(Int((b * 100).rounded()))%",
                         priority: .alert, duration: 1.6, level: b))
@@ -443,7 +443,7 @@ struct WelcomeView: View {
             HStack {
                 HStack(spacing: 6) {
                     ForEach(0..<pages, id: \.self) { i in
-                        Capsule().fill(i == page ? Palette.lavender : .white.opacity(0.2)).frame(width: i == page ? 18 : 6, height: 6)
+                        Capsule().fill(i == page ? Palette.accent : .white.opacity(0.2)).frame(width: i == page ? 18 : 6, height: 6)
                     }
                 }
                 Spacer()
@@ -460,21 +460,21 @@ struct WelcomeView: View {
         .background(
             ZStack {
                 Color(red: 0.07, green: 0.06, blue: 0.11)
-                RadialGradient(colors: [Palette.lavender.opacity(0.22), .clear], center: .top, startRadius: 0, endRadius: 360)
+                RadialGradient(colors: [Palette.accent.opacity(0.22), .clear], center: .top, startRadius: 0, endRadius: 360)
             }
             .ignoresSafeArea()
         )
         .environment(\.colorScheme, .dark)
-        .tint(Palette.lavender)
+        .tint(Palette.accent)
     }
 
     private var hello: some View {
         VStack(spacing: 14) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 112, height: 112)
-                .shadow(color: Palette.lavender.opacity(0.4), radius: 24)
+                .shadow(color: Palette.accent.opacity(0.4), radius: 24)
             Text("Welcome to Brim").font(.system(size: 30, weight: .bold))
             Text("Your MacBook's notch, put to work.").font(.title3).foregroundStyle(
-                LinearGradient(colors: [Palette.lavender, Palette.peach], startPoint: .leading, endPoint: .trailing))
+                LinearGradient(colors: [Palette.accent, Palette.peach], startPoint: .leading, endPoint: .trailing))
             Text("Move the pointer up to the notch and it opens. Move away and it closes.\nOr press ⌃ ⌥ B from anywhere.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.top, 6)
         }
@@ -528,8 +528,8 @@ private struct TourItem: View {
     var symbol: String, title: String, text: String
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.lavender)
-                .frame(width: 30, height: 30).background(Palette.lavender.opacity(0.14), in: .rect(cornerRadius: 8))
+            Image(systemName: symbol).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.accent)
+                .frame(width: 30, height: 30).background(Palette.accent.opacity(0.14), in: .rect(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.callout.weight(.semibold))
                 Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -544,7 +544,7 @@ private struct WelcomeRow<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.lavender).frame(width: 22)
+            Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accent).frame(width: 22)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.callout.weight(.medium))
                 Text(text).font(.caption).foregroundStyle(.secondary)

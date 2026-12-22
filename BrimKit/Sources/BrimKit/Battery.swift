@@ -60,19 +60,3 @@ public struct BatteryReading: Equatable, Sendable {
 
     static func hm(_ minutes: Int) -> String { String(format: "%d:%02d", minutes / 60, minutes % 60) }
 }
-
-/// Low-battery warnings at 20%, 10% and 5%, each once per discharge.
-public struct BatteryAlerts: Sendable {
-    public static let marks = [20, 10, 5]
-    private var announced: Set<Int> = []
-    public init() {}
-
-    /// The warning to show for this reading, if one is due. Plugging in re-arms them all.
-    public mutating func check(_ r: BatteryReading) -> Int? {
-        if r.pluggedIn { announced = []; return nil }
-        // The lowest mark at or above the level: dropping from 25% straight to 8% warns once, at 10.
-        guard let mark = Self.marks.filter({ r.percent <= $0 }).min(), !announced.contains(mark) else { return nil }
-        announced.formUnion(Self.marks.filter { $0 >= mark })
-        return mark
-    }
-}
