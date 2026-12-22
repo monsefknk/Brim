@@ -9,13 +9,20 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "1.3"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "1.4"
+    CURRENT_PROJECT_VERSION: "5"
 targets:
   Brim:
     type: application
     platform: macOS
-    sources: [Brim]
+    sources:
+      - Brim
+      - path: LICENSE
+        buildPhase: resources
+      - path: NOTICE.md
+        buildPhase: resources
+      - path: PRIVACY.md
+        buildPhase: resources
     dependencies:
       - package: BrimKit
     info:
@@ -23,8 +30,10 @@ targets:
       properties:
         CFBundleDisplayName: Brim
         LSUIElement: true
+        NSHumanReadableCopyright: © 2026 Monsef Kounka. MIT License.
         NSAppleEventsUsageDescription: Brim shows what Music, Spotify or YouTube Music (in your browser) is playing, with its cover, and lets you control it from the notch.
         NSCameraUsageDescription: Brim shows a small mirror from your camera while the Mirror tab is open.
+        NSDownloadsFolderUsageDescription: Brim shows an animation when an AirDrop or a download arrives. It reads the names and sizes of the files there and never opens them.
         NSCalendarsFullAccessUsageDescription: Brim shows your next meetings in the notch and reminds you before they start.
     entitlements:
       path: Brim/Brim.entitlements

@@ -78,7 +78,7 @@ final class SettingsWindow {
 
     func show(model: BrimModel) {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 440),
+            let w = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsView.size),
                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             w.title = "Brim Settings"
             w.isReleasedWhenClosed = false
@@ -92,19 +92,121 @@ final class SettingsWindow {
 }
 
 struct SettingsView: View {
-    enum Pane: Hashable { case general, music, focus, about }
+    enum Pane: String, CaseIterable {
+        case general = "General", tabs = "Tabs", animations = "Animations", music = "Music", focus = "Focus", about = "About"
+        var symbol: String {
+            switch self {
+            case .general: "gearshape"
+            case .tabs: "rectangle.grid.1x2"
+            case .animations: "sparkles"
+            case .music: "music.note"
+            case .focus: "timer"
+            case .about: "info.circle"
+            }
+        }
+        var subtitle: String {
+            switch self {
+            case .general: "Starting up, colour, calendar and shortcuts"
+            case .tabs: "What the open notch has in it"
+            case .animations: "What drops out of the notch, and when"
+            case .music: "Your player, its artwork and lyrics"
+            case .focus: "Sessions and breaks"
+            case .about: "This version, and updates"
+            }
+        }
+    }
     @Bindable var model: BrimModel
     @State var pane: Pane = .general
 
     var body: some View {
-        TabView(selection: $pane) {
-            general.tabItem { Label("General", systemImage: "gearshape") }.tag(Pane.general)
-            music.tabItem { Label("Music", systemImage: "music.note") }.tag(Pane.music)
-            focus.tabItem { Label("Focus", systemImage: "timer") }.tag(Pane.focus)
-            about.tabItem { Label("About", systemImage: "info.circle") }.tag(Pane.about)
+        VStack(spacing: 0) {
+            parts
+            Divider()
+            title(pane)
+            content(pane).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 520, height: 440)
+        .frame(width: Self.size.width, height: Self.size.height)
         .tint(Palette.accent)
+    }
+
+    static let size = CGSize(width: 560, height: 580)
+
+    /// Drawn here because macOS folds a TabView's tabs into a menu when it finds the window too narrow.
+    private var parts: some View {
+        HStack(spacing: 4) {
+            ForEach(Pane.allCases, id: \.self) { p in
+                Button { pane = p } label: {
+                    VStack(spacing: 4) {
+                        Image(systemName: p.symbol).font(.system(size: 17)).frame(height: 20)
+                        Text(p.rawValue).font(.system(size: 11, weight: pane == p ? .semibold : .regular))
+                    }
+                    .foregroundStyle(pane == p ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.secondary))
+                    .frame(width: 82, height: 50)
+                    .background(.primary.opacity(pane == p ? 0.08 : 0), in: .rect(cornerRadius: 9, style: .continuous))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(pane == p ? .isSelected : [])
+            }
+        }
+        .padding(.top, 6).padding(.bottom, 8)
+    }
+
+    /// Stays at the top while what's below it scrolls.
+    private func title(_ p: Pane) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: p.symbol).font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Palette.onAccent)
+                .frame(width: 36, height: 36)
+                .background(Palette.accent.gradient, in: .rect(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(p.rawValue).font(.system(size: 20, weight: .bold))
+                Text(p.subtitle).font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private func content(_ p: Pane) -> some View {
+        switch p {
+        case .general: general
+        case .tabs: tabs
+        case .animations: animations
+        case .music: music
+        case .focus: focus
+        case .about: about
+        }
+    }
+
+    // MARK: Tabs
+
+    private var tabs: some View {
+        Form {
+            Section {
+                ForEach(model.tabs.all, id: \.self) { tab in
+                    Toggle(isOn: Binding(get: { model.tabs.shows(tab) }, set: { model.setTab(tab, shown: $0) })) {
+                        HStack(spacing: 12) {
+                            Image(systemName: tab.symbol).font(.system(size: 15)).frame(width: 22)
+                                .foregroundStyle(model.tabs.shows(tab) ? Palette.accent : .secondary)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(tab.rawValue)
+                                Text(tab.purpose).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .disabled(!model.tabs.canHide(tab))
+                }
+            } footer: {
+                Text(model.tabs.shown.count == 1 ? "The last tab stays: the notch needs one."
+                     : model.tabs.shows(.shelf) ? "Switched off, a tab leaves the notch. What's in it is kept."
+                     : "Without the Shelf, the notch doesn't take files you drag to it. What was on it is kept.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
     }
 
     // MARK: General
@@ -118,18 +220,17 @@ struct SettingsView: View {
             Section {
                 AccentRow(accent: $model.accent)
             } footer: {
-                Text("For the timer, today's date, buttons and the charging symbol.").foregroundStyle(.secondary)
+                Text("For the timer, today's date, buttons and the animations.").foregroundStyle(.secondary)
             }
             Section {
                 Toggle("Show things beside the closed notch", isOn: $model.showsWhileClosed.animation())
                 if model.showsWhileClosed {
                     Toggle("What's playing", isOn: $model.musicInNotch)
                     Toggle("Slim bar for volume and brightness", isOn: $model.levelBars)
-                    Toggle("Headphones connecting, with AirPods battery", isOn: $model.headphonePopups)
                 }
             } footer: {
                 Text(model.showsWhileClosed ? "Also the running timer, meeting reminders and short messages."
-                     : "The notch stays empty until you move the pointer to it. That includes meeting reminders and the timer.")
+                     : "The notch stays empty until you move the pointer to it. Only the animations drop it open by themselves.")
                     .foregroundStyle(.secondary)
             }
             Section {
@@ -158,6 +259,44 @@ struct SettingsView: View {
         .formStyle(.grouped)
     }
 
+    // MARK: Animations
+
+    private var animations: some View {
+        Form {
+            Section {
+                ForEach(MomentKind.allCases, id: \.self) { kind in
+                    AnimationRow(title: kind.title, note: note(for: kind),
+                                 isOn: Binding(get: { model.animates(kind) }, set: { model.setAnimates(kind, $0) })) { model.preview(kind) }
+                }
+            } footer: {
+                Text("The notch drops open for a few seconds, then it's empty again.").foregroundStyle(.secondary)
+            }
+            if model.downloadsBlocked {
+                Section {
+                    LabeledContent("macOS isn't letting Brim see Downloads") {
+                        Button("Open Settings") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")!)
+                        }
+                    }
+                } footer: {
+                    Text("Allow Brim under Files and Folders, then switch the animation off and on.").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func note(for kind: MomentKind) -> String? {
+        switch kind {
+        case .meeting where model.calendarAccess != .granted: "Needs your calendar: turn it on in General"
+        case .airDrop, .download:
+            if !model.animates(kind) { "Needs your Downloads folder: macOS asks the first time" }
+            else if kind == .airDrop { "Files you receive, and ones you send from the Shelf" }
+            else { nil }
+        default: nil
+        }
+    }
+
     // MARK: Music
 
     private var music: some View {
@@ -171,7 +310,7 @@ struct SettingsView: View {
                     Text("Play music on music.youtube.com in Chrome, Safari, Arc, Brave or Edge. Turn on “Allow JavaScript from Apple Events” once: in Chrome under View › Developer, in Safari under Develop.")
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("Brim only talks to a player that's already open, and never starts one. When a player has no cover to give (Apple Music streams), Brim looks the song up in Apple's iTunes catalogue.")
+                    Text("Brim only talks to a player that's already open, and never starts one.")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -187,13 +326,19 @@ struct SettingsView: View {
             Section {
                 Toggle("Show lyrics", isOn: $model.showLyrics)
             } footer: {
-                Text("Timed lyrics from lrclib.net, a free lyrics database. Brim sends it the song's title, artist and length.")
+                Text("Timed lyrics from lrclib.net, a free lyrics database. Brim sends it the song's title, artist, album and length.")
                     .foregroundStyle(.secondary)
             }
             Section {
-                Toggle("Open the notch on the player", isOn: $model.openToPlayer)
+                Toggle("Look up missing covers", isOn: $model.coverLookup)
             } footer: {
-                Text("Turn off to reopen on the last tab you used.").foregroundStyle(.secondary)
+                Text("When a player has no cover to give (Apple Music streams), Brim sends the song's title and artist to Apple's iTunes catalogue.")
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Open the notch on the player", isOn: $model.openToPlayer).disabled(!model.tabs.shows(.player))
+            } footer: {
+                Text(model.tabs.shows(.player) ? "Turn off to reopen on the last tab you used." : "The Music tab is switched off under Tabs.").foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
@@ -237,13 +382,53 @@ struct SettingsView: View {
                 if let status = model.updateStatus { Text(status).font(.callout).foregroundStyle(.secondary) }
             }
             .padding(.top, 8)
+            Toggle("Check for updates once a day", isOn: $model.checksForUpdates).toggleStyle(.checkbox)
             HStack(spacing: 16) {
-                Link("Source on GitHub", destination: URL(string: "https://github.com/monsefknk/Brim")!)
+                Link("Source", destination: URL(string: "https://github.com/monsefknk/Brim")!)
+                Link("Privacy", destination: URL(string: "https://github.com/monsefknk/Brim/blob/main/PRIVACY.md")!)
+                Link("Licence", destination: URL(string: "https://github.com/monsefknk/Brim/blob/main/LICENSE")!)
+                Link("Notices", destination: URL(string: "https://github.com/monsefknk/Brim/blob/main/NOTICE.md")!)
                 Button("Show Welcome") { WelcomeWindow.shared.show(model: model) }.buttonStyle(.link)
             }
             .padding(.top, 6)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private extension MomentKind {
+    var title: String {
+        switch self {
+        case .headphones: "AirPods and headphones connecting"
+        case .charger: "Charger plugged in or out"
+        case .lowBattery: "Battery low"
+        case .fullBattery: "Battery charged"
+        case .timer: "Timer finished"
+        case .meeting: "Meeting about to start"
+        case .drive: "Drive or card plugged in"
+        case .airDrop: "AirDrop"
+        case .download: "Download finished"
+        case .unlock: "Unlocking your Mac"
+        }
+    }
+}
+
+/// A switch for one animation, with a button to see it.
+private struct AnimationRow: View {
+    var title: String
+    var note: String?
+    @Binding var isOn: Bool
+    var play: () -> Void
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 12) {
+                Button("Play", action: play).controlSize(.small).accessibilityLabel("Play: \(title)")
+                Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch)
+            }
+        } label: {
+            Text(title)
+            if let note { Text(note) }
+        }
     }
 }
 

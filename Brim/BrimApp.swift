@@ -30,11 +30,12 @@ struct BrimMenu: View {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Pictures and the stress run use made-up content, so they get a model that saves nothing.
-    private static let isDemo = ProcessInfo.processInfo.arguments.contains { $0 == "-snapshot" || $0 == "-settings-snapshot" }
+    private static let isDemo = ProcessInfo.processInfo.arguments.contains { $0.hasSuffix("-snapshot") }
         || ProcessInfo.processInfo.environment["BRIM_STRESS"] != nil
     let model = BrimModel(restore: !isDemo)
     var notch: NotchController?
     var levels: LevelWatcher?
+    var events: EventWatcher?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let args = ProcessInfo.processInfo.arguments
@@ -42,15 +43,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Snapshots.renderSettings(to: URL(fileURLWithPath: args[i + 1]))
             exit(0)
         }
+        if let i = args.firstIndex(of: "-moments-snapshot"), i + 1 < args.count {
+            Snapshots.renderMoments(to: URL(fileURLWithPath: args[i + 1]))
+            exit(0)
+        }
         if let i = args.firstIndex(of: "-snapshot"), i + 1 < args.count {
             Snapshots.render(to: URL(fileURLWithPath: args[i + 1]))
             exit(0)
         }
         notch = NotchController(model: model)
+        NotchController.log("brim: tabs: \(model.tabs.shown.map(\.key).joined(separator: " "))")
         model.startClock()
         model.post(Peek(key: "hello", symbol: "sparkles", text: "Brim", duration: 2))
         levels = LevelWatcher(model: model)
         levels?.start()
+        events = EventWatcher(model: model)
+        events?.start()
         if !UserDefaults.standard.bool(forKey: "welcomed"), ProcessInfo.processInfo.environment["BRIM_STRESS"] == nil {
             WelcomeWindow.shared.show(model: model)
         }
@@ -59,18 +67,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let check = Timer(timeInterval: 12 * 3600, repeats: true) { [model] _ in MainActor.assumeIsolated { model.checkForUpdatesIfDue() } }
         check.tolerance = 600
         RunLoop.main.add(check, forMode: .common)
-        if ProcessInfo.processInfo.environment["BRIM_STRESS"] != nil { stress() }
+        if let run = ProcessInfo.processInfo.environment["BRIM_STRESS"] { run == "events" ? rehearse() : run == "files" ? rehearseFiles() : stress() }
         // Tries the updater on a local zip. It goes through the same signature checks as a download.
         if let zip = ProcessInfo.processInfo.environment["BRIM_UPDATE_ZIP"] { model.install(from: URL(fileURLWithPath: zip)) }
     }
 
-    /// Debug only: what crashed before, fast. Flips the camera tab on and off, and presses
+    /// Debug only: a timer ends and a meeting comes up while the Mac is locked, then someone comes
+    /// back. The log should say unlock, timer, meeting, none.
+    private func rehearse() {
+        events?.locked()
+        model.timer = FocusTimer(focus: 1)
+        model.timer.start(at: .now)
+        model.events = [AgendaEvent(id: "rehearsal", title: "Rehearsal", start: .now.addingTimeInterval(5 * 60), end: .now.addingTimeInterval(3600))]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [events] in MainActor.assumeIsolated { events?.unlocked() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { NotchController.log("brim: rehearsal done"); exit(0) }
+    }
+
+    /// Debug only: watches the folder in BRIM_DOWNLOADS for a while.
+    private func rehearseFiles() {
+        model.setAnimates(.airDrop, true)
+        model.setAnimates(.download, true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 22) { NotchController.log("brim: rehearsal done"); exit(0) }
+    }
+
+    /// Debug only: what crashed before, fast. Plays every animation over the one before it, opens
+    /// the notch halfway through the last, flips the camera tab on and off, and presses
     /// play/pause on a made-up song (on screen only, no player is told).
     private func stress() {
         let tabs: [BrimModel.Tab] = [.mirror, .tools, .mirror, .player, .mirror, .shelf]
-        model.isOpen = true
+        for (i, kind) in MomentKind.allCases.reversed().enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.4) { [model] in MainActor.assumeIsolated { model.preview(kind) } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.3) { [model] in MainActor.assumeIsolated { model.isOpen = true } }
         for i in 0..<60 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1 + Double(i) * 0.12) { [model] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.8 + Double(i) * 0.12) { [model] in
                 MainActor.assumeIsolated {
                     model.tab = tabs[i % tabs.count]
                     if model.track == nil || model.track?.title != "Stress" {
@@ -136,6 +166,7 @@ final class NotchController {
         catcher.margin = NotchGeometry.hoverMargin
         catcher.hardwareNotch = geometry.hasHardwareNotch
         catcher.onPointer = { [weak self] in self?.wake() }
+        catcher.takesFiles = { [weak self] in self?.model.tabs.shows(.shelf) ?? false }
         catcher.onDrag = { [weak self] in self?.dragArrived() }
         // Files let go over the closed notch before it opened still land on the shelf.
         catcher.onDrop = { [weak self] urls in self?.model.addToShelf(urls) }
@@ -182,6 +213,7 @@ final class NotchController {
     }
 
     private func dragArrived() {
+        guard model.tabs.shows(.shelf) else { return }
         hover.update(inside: true, dragging: true, at: .now)
         apply()
         model.tab = .shelf
@@ -242,7 +274,7 @@ final class NotchController {
             watchMouse(false)
             return
         }
-        let dragging = type == .leftMouseDragged && !far && isDraggingFile
+        let dragging = type == .leftMouseDragged && !far && isDraggingFile && model.tabs.shows(.shelf)
         let inside = geometry.isHot(p, isOpen: hover.isOpen)
         if openedByShortcut && inside { openedByShortcut = false }
         hover.pinned = dragging || model.dropTargeted || openedByShortcut
@@ -290,9 +322,8 @@ final class NotchController {
     private func turnTab(by step: Int) -> Bool {
         // A full shelf scrolls sideways itself (three files fit).
         if model.tab == .shelf, model.shelf.items.count > 3 { return false }
-        let tabs = BrimModel.Tab.allCases
-        guard let i = tabs.firstIndex(of: model.tab), tabs.indices.contains(i + step) else { return false }
-        model.tab = tabs[i + step]
+        guard let next = model.tabs.step(from: model.tab, by: step) else { return false }
+        model.tab = next
         Haptics.tap(model, .alignment)
         return true
     }
@@ -358,6 +389,8 @@ final class HotZoneView: NSView {
     var margin: CGFloat = 8
     var hardwareNotch = true
     var onPointer: @MainActor () -> Void = {}
+    /// Not while the Shelf is hidden.
+    var takesFiles: @MainActor () -> Bool = { true }
     var onDrag: @MainActor () -> Void = {}
     var onDrop: @MainActor ([URL]) -> Void = { _ in }
 
@@ -392,11 +425,14 @@ final class HotZoneView: NSView {
     override func mouseEntered(with event: NSEvent) { MainActor.assumeIsolated { onPointer() } }
     override func mouseMoved(with event: NSEvent) { MainActor.assumeIsolated { onPointer() } }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        MainActor.assumeIsolated { onDrag() }
-        return .copy
+        MainActor.assumeIsolated {
+            guard takesFiles() else { return [] }
+            onDrag()
+            return .copy
+        }
     }
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { .copy }
-    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { true }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { MainActor.assumeIsolated { takesFiles() ? .copy : [] } }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { MainActor.assumeIsolated { takesFiles() } }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         guard !urls.isEmpty else { return false }

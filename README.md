@@ -23,9 +23,9 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
 |---|---|
 | ![](screenshots/closed-music.png) | ![](screenshots/closed-timer.png) |
 
-| Settings: General | Settings: Music |
+| Settings: Tabs | Settings: Animations |
 |---|---|
-| ![](screenshots/settings-general.png) | ![](screenshots/settings-music.png) |
+| ![](screenshots/settings-tabs.png) | ![](screenshots/settings-animations.png) |
 
 <sub>The cover in these pictures is drawn in code for the demo; it isn't a real album.</sub>
 
@@ -43,7 +43,7 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
 
 ## Features
 
-- **Empty until you want it**: the closed notch shows nothing. **Show things beside the closed notch**
+- **Empty until you want it**: the closed notch shows nothing, apart from the short animations below. **Show things beside the closed notch**
   (Settings › General) turns on what's marked *beside the notch* below, plus the running timer, meeting
   reminders and short messages.
 - **Your colour**: the same accent as macOS, one of seven that suit a black notch, or any other. Colours
@@ -64,16 +64,29 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
 - **Lyrics**: the line being sung sits under the artist, in the cover's colour. Timed lyrics come
   from [LRCLIB](https://lrclib.net), a free, open lyrics database; Brim sends it only the song's title,
   artist, album and length. If that exact song isn't there, it searches by title and artist and takes a
-  version only if its length matches. Turn it off in Settings › Music.
+  version only if its length matches. Off until you switch it on, in the welcome tour or Settings › Music.
 - **Slim volume and brightness bar** *beside the notch* whenever either changes. Volume comes
   from Core Audio change events, brightness from the built-in display's registry entry, which announces
   every change (Apple silicon Macs). The light sensor's slow drift, dimming and wake-ups stay quiet.
   (macOS's own grey box still appears too: only private hacks can hide it.)
-- **Headphones**: when AirPods or other Bluetooth headphones become the output, they show *beside the notch*,
-  then their battery (left, right and case for AirPods).
 
   <img src="screenshots/closed-volume.png" width="640" alt="A slim volume bar beside the notch">
-  <img src="screenshots/closed-airpods.png" width="640" alt="AirPods connected, with battery levels">
+- **AirPods connecting**: the notch drops open for a few seconds. The buds swing in, and a ring around
+  each fills to its battery level, with the case beside them. Other headphones get one ring. It has its
+  own switch in Settings › Animations, and a button to play it.
+
+  <img src="screenshots/airpods.gif" width="420" alt="AirPods connecting: the buds swing in and their battery rings fill">
+- **Charger in and out**: a plug flies in, hits the battery, and the battery fills up to its level like a
+  glass, with the time until it's full. Unplugging pulls the cable away again. It has its own switch too.
+
+  <img src="screenshots/charger.gif" width="420" alt="Plugging in: a plug hits the battery, which fills up">
+- **Eight more animations** in the same style, each with its own switch: a session ending (with the bell), a
+  meeting five minutes away and again when it starts, a drive or card going in and how full it is, the
+  battery at 20 and 10 percent, the battery done charging, unlocking the Mac, an AirDrop coming in or
+  going out from the Shelf, and a browser download that's finished. The last two are off until you switch
+  them on, because macOS then asks whether Brim may see your Downloads folder.
+
+  <img src="screenshots/animations.gif" width="840" alt="Eight animations: a bell swings, a calendar flips to the meeting's time, a drive slides in, an AirDropped photo lands, a battery runs low, another fills up, a padlock opens, and a download drops into a tray">
 - **AirDrop from the Shelf**: one button sends everything on it; right-click a file to send just that.
   Files let go over the closed notch, before it has opened, land on the Shelf too.
 - **Welcome**: a short tour on first launch, with the permissions explained before macOS asks.
@@ -83,7 +96,7 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
 - **Updates from GitHub**: Brim checks this repo's latest release once a day and offers it in a
   pop-up and in Settings › About. It installs the new version only if it's signed by the same
   developer as the copy you're running, then restarts itself. The new copy is checked in place before
-  the old one goes, and the old one comes back if the swap fails.
+  the old one goes, and the old one comes back if the swap fails. The daily check can be switched off.
 - **A calm layout**: icon tabs (names on hover), the player on its own with nothing beside it, and a
   side column on the other tabs that holds only the week, what's playing and what's next.
 - **Focus timer**: 25-minute sessions, short breaks, and a long break after every fourth session. The
@@ -112,7 +125,8 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
 - **⌃⌥B** opens or closes it from the keyboard. Carbon hot keys need no Accessibility permission.
 - **Settings window**: the menu bar icon has just two items, **Settings…** (⌘,) and **Quit Brim**.
   Settings has General (login, trackpad feedback, colour, what shows beside the notch, calendar, shortcuts,
-  shelf), Music (source, and the artwork style with a live preview of each) and Focus (session length).
+  shelf), Tabs (which of the seven the notch shows; swiping skips the others), Animations (a switch and a Play button for each), Music (source, and the artwork style with a
+  live preview of each) and Focus (session length).
 - **Peeks** *beside the notch*: session finished, files added, meetings. A priority queue decides which
   one shows.
 - Works on Macs **without** a notch too: it draws a menu-bar-height pill at the top centre.
@@ -141,13 +155,24 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
   with a `TimelineView` that's paused unless the notch is open and music is playing.
 - **Covers** are fetched once per song. Music hands over the image itself over AppleScript; Spotify
   and YouTube Music give an address. Apple Music streams have no cover over AppleScript, so then Brim
-  looks the song up in Apple's public iTunes Search catalogue (artist and title only) and picks the
-  exact match.
+  can look the song up in Apple's public iTunes Search catalogue (artist and title only) and pick the
+  exact match, if you switch that on.
 - **A paused song stays.** Music can report a paused stream as stopped; while the player is still
   open, Brim keeps the last song on screen, paused, instead of emptying the player. The glow colour is the cover's average, drawn into a 1×1 bitmap and
   made brighter.
 - **Now Playing** parses one tab-separated line per player. Spotify reports milliseconds and Music
   seconds, and AppleScript writes numbers with the user's decimal comma. All of that is tested.
+- **Headphones** are noticed by Core Audio's device list, and their levels come from `system_profiler`,
+  which is asked again every half second until they're all in. The animation is a function of time, so
+  any frame can be drawn on its own; that's how the picture above was made.
+- **One animation at a time**: headphones and the charger answer something a hand just did, so they show
+  at once. The others wait for their turn, for the open notch to close, or for the Mac to be unlocked,
+  and are dropped when they're old news. Drives come from `NSWorkspace` and Disk Arbitration, without
+  looking at the files on them; disk images and network folders don't count. Locking and unlocking are
+  two system notifications Apple doesn't document.
+- **AirDrop and downloads** are told apart by the mark macOS puts on every file from elsewhere: it names
+  the app that brought it and when. So renaming, moving or unzipping a file isn't taken for a new one.
+  Brim reads names, sizes and that mark, and never opens the files.
 - **Swipes** are read from scroll events, once per gesture. Momentum is ignored, and "natural
   scrolling" is undone with `isDirectionInvertedFromDevice`, so "up" always means your fingers moved
   up. Mouse wheels work too.
@@ -156,7 +181,7 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
 - **Peeks** start their clock only when shown. A message hidden behind "Focus done" still gets its full
   three seconds afterwards.
 
-All of this logic is in `BrimKit`, as pure value types with injected time. **74 tests**:
+All of this logic is in `BrimKit`, as pure value types with injected time. **100 tests**:
 
 ```bash
 cd BrimKit && swift test
@@ -201,4 +226,10 @@ brew install xcodegen && xcodegen generate && open Brim.xcodeproj
 
 `-snapshot <folder>` renders the README images and exits.
 
-MIT licensed.
+## Legal
+
+- [MIT License](LICENSE): free to use, change and share, without any warranty.
+- [Privacy](PRIVACY.md): no account, no analytics. What stays on your Mac, what leaves it, and how to turn
+  that off. Lyrics and cover lookup send song titles out, so they're off until you switch them on.
+- [Notices](NOTICE.md): the services Brim can use, and trademarks. Brim isn't affiliated with Apple or any
+  other company it names.

@@ -12,6 +12,19 @@ import SwiftUI
 final class BrimModel {
     enum Tab: String, CaseIterable {
         case player = "Music", focus = "Focus", shelf = "Shelf", next = "Next up", notes = "Notes", mirror = "Mirror", tools = "Tools"
+        /// What's saved, whatever the tab is called on screen.
+        var key: String { String(describing: self) }
+        var purpose: String {
+            switch self {
+            case .player: "What's playing, with its cover and lyrics"
+            case .focus: "The timer for sessions and breaks"
+            case .shelf: "Files you drop on the notch"
+            case .next: "Your next meetings"
+            case .notes: "A small notepad"
+            case .mirror: "A quick look at yourself"
+            case .tools: "Colour picker and other small helpers"
+            }
+        }
         var symbol: String {
             switch self {
             case .player: "music.note"
@@ -32,15 +45,30 @@ final class BrimModel {
             guard isOpen != oldValue else { return }
             updateCamera()
             if isOpen {
-                if openToPlayer { tab = .player }
+                if openToPlayer, tabs.shows(.player) { tab = .player }
                 shelf.prune()
+                advanceMoments()
                 refreshTrack(); sampleLoad()
+            } else {
+                // Whatever waited for the notch to close, once it has.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in MainActor.assumeIsolated { self?.advanceMoments() } }
             }
             scheduleClock()
             tick()
         }
     }
     var tab: Tab = .player { didSet { updateCamera() } }
+    /// The tabs chosen in Settings.
+    private(set) var tabs = TabChoice(all: Tab.allCases)
+
+    func setTab(_ t: Tab, shown: Bool) {
+        tabs.set(t, shown: shown)
+        defaults?.set(tabs.hidden.map(\.key).sorted(), forKey: "hiddenTabs")
+        tab = tabs.nearest(to: tab)
+    }
+
+    /// Goes to a tab, unless it's hidden.
+    func go(to t: Tab) { if tabs.shows(t) { tab = t } }
     // Saved only when they actually change: tick() runs the timer's mutating check often.
     var timer = FocusTimer() { didSet { if timer != oldValue { save(); scheduleClock() } } }
     var shelf = Shelf() { didSet { if shelf != oldValue { save() } } }
@@ -79,8 +107,26 @@ final class BrimModel {
     var lyrics: Lyrics?
     @ObservationIgnored var lyricsGate = FetchGate()
     var showLyrics = true { didSet { defaults?.set(showLyrics, forKey: "showLyrics"); if showLyrics { lyricsGate.reset(); loadLyrics(for: track) } else { lyrics = nil } } }
+    /// Asks Apple's catalogue for a cover when the player has none.
+    var coverLookup = true { didSet { defaults?.set(coverLookup, forKey: "coverLookup"); artworkGate.reset() } }
+    var checksForUpdates = true { didSet { defaults?.set(checksForUpdates, forKey: "checksForUpdates") } }
     var levelBars = true { didSet { defaults?.set(levelBars, forKey: "levelBars") } }
-    var headphonePopups = true { didSet { defaults?.set(headphonePopups, forKey: "headphonePopups") } }
+    /// The animations switched off in Settings, and those that are off until switched on.
+    private var animationsOff: Set<MomentKind> = [] { didSet { defaults?.set(animationsOff.map(\.rawValue).sorted(), forKey: "animationsOff") } }
+    private var animationsOn: Set<MomentKind> = [] { didSet { defaults?.set(animationsOn.map(\.rawValue).sorted(), forKey: "animationsOn") } }
+    /// macOS said no to the Downloads folder.
+    var downloadsBlocked = false
+    /// Set by `EventWatcher`: starts or stops looking at Downloads.
+    @ObservationIgnored var downloadsSwitched: () -> Void = {}
+    @ObservationIgnored var airDropSender: AirDropSender?
+    /// Something that just happened (headphones, the charger): the notch drops open a little to show it.
+    private(set) var moment: Moment?
+    @ObservationIgnored private var line = MomentLine()
+    @ObservationIgnored private var momentEnd: DispatchWorkItem?
+    @ObservationIgnored private var batteryWatch = BatteryWatch()
+    /// Set by `EventWatcher`: nobody is looking, so moments wait.
+    @ObservationIgnored var isLocked = false { didSet { if isLocked != oldValue { advanceMoments() } } }
+    @ObservationIgnored private var cableIn: Bool?
     var update: Release?
     var updateStatus: String?
     var trackFetchedAt = Date.now
@@ -125,9 +171,21 @@ final class BrimModel {
         showsWhileClosed = defaults.bool(forKey: "showsWhileClosed")
         accent = Accent(saved: defaults.string(forKey: "accent"))
         Theme.shared.use(accent)
-        if defaults.object(forKey: "showLyrics") != nil { showLyrics = defaults.bool(forKey: "showLyrics") }
+        // Both send song titles to someone else, so a new user switches them on. Whoever had them keeps them.
+        let isNew = !defaults.bool(forKey: "welcomed")
+        showLyrics = defaults.object(forKey: "showLyrics") == nil ? !isNew : defaults.bool(forKey: "showLyrics")
+        coverLookup = defaults.object(forKey: "coverLookup") == nil ? !isNew : defaults.bool(forKey: "coverLookup")
+        if defaults.object(forKey: "checksForUpdates") != nil { checksForUpdates = defaults.bool(forKey: "checksForUpdates") }
         if defaults.object(forKey: "levelBars") != nil { levelBars = defaults.bool(forKey: "levelBars") }
-        if defaults.object(forKey: "headphonePopups") != nil { headphonePopups = defaults.bool(forKey: "headphonePopups") }
+        if let off = defaults.stringArray(forKey: "animationsOff") {
+            animationsOff = Set(off.compactMap(MomentKind.init))
+        } else if defaults.object(forKey: "headphonePopups") != nil, !defaults.bool(forKey: "headphonePopups") {
+            animationsOff = [.headphones]           // chosen in 1.3
+        }
+        animationsOn = Set((defaults.stringArray(forKey: "animationsOn") ?? []).compactMap(MomentKind.init))
+        let hidden = defaults.stringArray(forKey: "hiddenTabs") ?? []
+        tabs = TabChoice(all: Tab.allCases, hidden: Set(Tab.allCases.filter { hidden.contains($0.key) }))
+        tab = tabs.nearest(to: .player)
         shelf.prune()
         if defaults.bool(forKey: "calendar"), EKEventStore.authorizationStatus(for: .event) == .fullAccess { calendarAccess = .granted }
     }
@@ -181,9 +239,15 @@ final class BrimModel {
         // `now` drives redraws; publish it only when something on screen depends on the time.
         if isOpen || timer.isRunning { now = at }
         if let finished = timer.tick(at: at) {
-            NSSound(named: "Glass")?.play()
-            post(Peek(key: "done", symbol: finished == .focus ? "checkmark.circle.fill" : "cup.and.saucer.fill",
-                      text: finished == .focus ? "Focus done" : "Break over", priority: .alert, duration: 6))
+            // The open Focus tab shows it already.
+            if animates(.timer), !(isOpen && tab == .focus) {
+                show(.happening(Happening(.timer(finished: finished, next: timer.length), at: at)))
+            } else {
+                post(Peek(key: "done", symbol: finished == .focus ? "checkmark.circle.fill" : "cup.and.saucer.fill",
+                          text: finished == .focus ? "Focus done" : "Break over", priority: .alert, duration: 6))
+            }
+            // With the bell, when that's on screen.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (moment?.kind == .timer ? TimerDoneView.impact : 0)) { NSSound(named: "Glass")?.play() }
         }
         if timer.isRunning {
             queue.post(Peek(key: "timer", symbol: timer.phase == .focus ? "timer" : "cup.and.saucer", text: FocusTimer.clock(timer.remaining(at: at)), priority: .ambient, duration: nil))
@@ -206,6 +270,7 @@ final class BrimModel {
         }
         if at.timeIntervalSince(lastEventLoad) > 300 { loadEvents() }   // the store also notifies on changes
         remindMeetings(at: at)
+        if batteryWatch.isWaiting { checkPower(again: true) }
         if let a = awake, !a.isActive(at: at) {
             stopAwake()
             post(Peek(key: "awake", symbol: "moon.zzz.fill", text: "Sleep allowed", duration: 3))
@@ -225,6 +290,113 @@ final class BrimModel {
 
     func post(_ p: Peek) { queue.post(p); publishPeek(at: .now) }
 
+    // MARK: Moments
+
+    func animates(_ kind: MomentKind) -> Bool { kind.needsDownloads ? animationsOn.contains(kind) : !animationsOff.contains(kind) }
+
+    func setAnimates(_ kind: MomentKind, _ on: Bool) {
+        guard kind.needsDownloads else {
+            if on { animationsOff.remove(kind) } else { animationsOff.insert(kind) }
+            return
+        }
+        if on { animationsOn.insert(kind) } else { animationsOn.remove(kind) }
+        downloadsSwitched()
+    }
+
+    /// The open notch isn't interrupted: `MomentLine` decides what waits and what's dropped.
+    func show(_ m: Moment, atOnce: Bool = false) {
+        line.add(m, at: .now, blocked: isOpen || isLocked, atOnce: atOnce)
+        showCurrentMoment()
+    }
+
+    func advanceMoments() {
+        line.advance(at: .now, blocked: isOpen || isLocked)
+        showCurrentMoment()
+    }
+
+    private func showCurrentMoment() {
+        if moment != line.current {
+            if moment?.id != line.current?.id { NotchController.log("brim: moment: \(line.current?.kind.rawValue ?? "none")") }
+            moment = line.current
+        }
+        momentEnd?.cancel()
+        guard let m = moment else { return }
+        let end = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.advanceMoments() } }
+        momentEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.05, m.endsAt.timeIntervalSinceNow), execute: end)
+    }
+
+    /// For pictures, which have no clock running.
+    func setMoment(_ m: Moment?) { moment = m }
+
+    @discardableResult
+    func showArrival(name: String, kind: HeadphoneKind, atOnce: Bool = false) -> UUID {
+        let a = HeadphoneArrival(name: name, kind: kind, at: .now)
+        show(.headphones(a), atOnce: atOnce)
+        return a.id
+    }
+
+    /// Adds battery levels to the arrival on screen; nil once it's gone or another took its place.
+    func learn(_ report: HeadphoneReport?, for id: UUID) -> HeadphoneArrival? {
+        guard case .headphones(var a) = moment, a.id == id else { return nil }
+        if let report {
+            a.learn(report, at: .now)
+            if .headphones(a) != moment {
+                NotchController.log("brim: headphone levels: \(a.readings.count) after \(String(format: "%.1f", Date.now.timeIntervalSince(a.startedAt))) s")
+                line.replace(.headphones(a))
+                showCurrentMoment()
+            }
+        }
+        return a
+    }
+
+    /// The Play buttons in Settings: each animation with made-up content.
+    func preview(_ kind: MomentKind) {
+        func play(_ w: Happening.What) { show(.happening(Happening(w, at: .now)), atOnce: true) }
+        switch kind {
+        case .headphones: previewArrival()
+        case .charger: previewPower()
+        case .lowBattery: play(.batteryLow(BatteryReading(percent: 20, pluggedIn: false, charging: false, minutesToEmpty: 65)))
+        case .fullBattery: play(.batteryFull(BatteryReading(percent: 100, pluggedIn: true, charging: false)))
+        case .timer: play(.timer(finished: .focus, next: timer.shortBreak))
+        case .meeting: play(.meeting(title: "Team Standup", start: .now.addingTimeInterval(5 * 60), video: true))
+        case .drive: play(.drive(Drive(name: "My Drive", total: 512_000_000_000, free: 186_000_000_000)))
+        case .airDrop:
+            play(.airDrop(FileBatch(name: "Beach.heic", bytes: 2_400_000), sent: false))
+            guard let first = moment?.id else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.2) {
+                MainActor.assumeIsolated {
+                    guard self.moment?.id == first else { return }
+                    self.show(.happening(Happening(.airDrop(FileBatch(name: "Notes.pdf", bytes: 380_000), sent: true), at: .now)), atOnce: true)
+                }
+            }
+        case .download: play(.download(FileBatch(name: "Holiday Video.mp4", bytes: 84_000_000)))
+        case .unlock: play(.unlocked(hour: Calendar.current.component(.hour, from: .now), away: 12 * 60))
+        }
+    }
+
+    /// The levels arrive a moment later, as real ones do.
+    private func previewArrival() {
+        let id = showArrival(name: "AirPods Pro", kind: .airPodsPro, atOnce: true)
+        let sample = HeadphoneReport(kind: .airPodsPro, levels: [.left: 0.92, .right: 0.88, .case: 0.64])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { MainActor.assumeIsolated { _ = self.learn(sample, for: id) } }
+    }
+
+    /// The charger going in, and out again.
+    private func previewPower() {
+        var now = battery ?? BatteryReading(percent: 80, pluggedIn: true, charging: true)
+        now.pluggedIn = true
+        show(.power(PowerMoment(connected: true, reading: now, at: .now)), atOnce: true)
+        guard let first = moment?.id else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            MainActor.assumeIsolated {
+                guard self.moment?.id == first else { return }
+                now.pluggedIn = false; now.charging = false
+                self.show(.power(PowerMoment(connected: false, reading: now, at: .now)), atOnce: true)
+            }
+        }
+    }
+
     func toggleTimer() { timer.toggle(at: .now); tick() }
     func skip() { timer.skip(at: .now); tick() }
     func reset() { timer.reset(); tick() }
@@ -232,7 +404,7 @@ final class BrimModel {
     func addToShelf(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         let new = shelf.add(urls)
-        tab = .shelf
+        go(to: .shelf)
         Haptics.tap(self, .generic)
         post(Peek(key: "shelf", symbol: "tray.and.arrow.down.fill", text: new == 0 ? "Already here" : "+\(new) · \(shelf.items.count) on shelf", duration: 2.5))
     }
@@ -267,6 +439,11 @@ final class BrimModel {
         for e in Agenda.upcoming(events, at: date, limit: 3) {
             guard let mark = Agenda.dueMark(for: e, at: date, announced: announced[e.id] ?? []) else { continue }
             announced[e.id, default: []].insert(mark)
+            // Dropping open four times for one meeting would be too much: at five minutes, and at the start.
+            if animates(.meeting), mark == 5 || mark == 0 {
+                show(.happening(Happening(.meeting(title: e.title, start: e.start, video: e.joinURL != nil), at: date)))
+                continue
+            }
             let text = mark == 0 ? "\(e.title) now" : "\(e.title) · \(mark) min"
             post(Peek(key: "meeting", symbol: e.joinURL != nil ? "video.fill" : "calendar", text: text,
                       priority: mark <= 1 ? .alert : .info, duration: mark <= 1 ? 12 : 6))
@@ -291,7 +468,7 @@ final class BrimModel {
     }
 
     /// Reads the internal battery through IOKit's public power-source API, for the open notch.
-    func checkPower() {
+    func checkPower(again: Bool = false) {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef],
               let source = list.first(where: {
@@ -303,6 +480,36 @@ final class BrimModel {
         if let last = battery, last.pluggedIn != reading.pluggedIn {
             quietLevelsUntil = .now.addingTimeInterval(2)
         }
+        let cable = Self.cableConnected() ?? reading.pluggedIn
+        if let before = cableIn, before != cable {
+            NotchController.log("brim: charger \(cable ? "in" : "out") at \(reading.percent)%")
+            line.forget(cable ? .lowBattery : .fullBattery)
+            showCurrentMoment()
+            if animates(.charger) { show(.power(PowerMoment(connected: cable, reading: reading, at: .now))) }
+        } else if case .power(var p) = moment, p.connected == cable, p.reading != reading {
+            p.reading = reading
+            line.replace(.power(p))
+            showCurrentMoment()
+        }
+        cableIn = cable
+        switch batteryWatch.update(reading, cable: cable, at: .now) {
+        case .low: if animates(.lowBattery) { show(.happening(Happening(.batteryLow(reading), at: .now))) }
+        case .full: if animates(.fullBattery) { show(.happening(Happening(.batteryFull(reading), at: .now))) }
+        case nil: break
+        }
+        // The two sources can be a moment apart; without this the cable would be noticed a minute late.
+        if cable != reading.pluggedIn, !again {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in MainActor.assumeIsolated { self?.checkPower(again: true) } }
+        }
+    }
+
+    /// Whether a charger is really attached. Apps that hold the charge can switch the adapter off,
+    /// and then macOS says "on battery" with the cable still in.
+    private static func cableConnected() -> Bool? {
+        let battery = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery"))
+        guard battery != 0 else { return nil }
+        defer { IOObjectRelease(battery) }
+        return IORegistryEntryCreateCFProperty(battery, "AppleRawExternalConnected" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool
     }
 
     // MARK: Now playing (AppleScript, only to players that are already running)
@@ -448,7 +655,7 @@ final class BrimModel {
                 if let address = track.artworkURL, let url = URL(string: address), url.scheme == "https" {
                     image = NSImage(data: try await URLSession.shared.data(from: url).0)
                 }
-                if image == nil, let search = CatalogArtwork.searchURL(for: track) {
+                if image == nil, coverLookup, let search = CatalogArtwork.searchURL(for: track) {
                     let data = try await URLSession.shared.data(from: search).0
                     if let art = CatalogArtwork.artworkURL(fromSearchResponse: data, for: track) {
                         image = NSImage(data: try await URLSession.shared.data(from: art).0)
@@ -540,7 +747,7 @@ final class BrimModel {
                 let swatch = Swatch(red: Double(c.redComponent), green: Double(c.greenComponent), blue: Double(c.blueComponent))
                 self.swatches.add(swatch)
                 self.copy(swatch.hex)
-                self.tab = .tools
+                self.go(to: .tools)
                 self.post(Peek(key: "color", symbol: "eyedropper.full", text: "\(swatch.hex) copied", duration: 3))
             }
         }

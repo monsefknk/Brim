@@ -28,6 +28,11 @@ struct NotchLayout {
                       width: closed.width + (open.width - closed.width) * e,
                       height: closed.height + (open.height - closed.height) * e)
     }
+    /// The small panel for a moment, `a` of the way open from `base`.
+    func moment(from base: CGRect, _ a: CGFloat) -> CGRect {
+        let s = MomentView.size, x = notchCenterX - s.width / 2
+        return CGRect(x: base.minX + (x - base.minX) * a, y: 0, width: base.width + (s.width - base.width) * a, height: base.height + (s.height - base.height) * a)
+    }
     func flare(_ e: CGFloat) -> CGFloat { 6 + 8 * e }
     func corner(_ e: CGFloat) -> CGFloat { 10 + 14 * e }
 }
@@ -52,18 +57,23 @@ struct NotchView: View {
     var layout: NotchLayout
     /// For snapshots: a fixed expansion instead of the animated open/closed state.
     var fixedExpansion: CGFloat?
+    /// For snapshots: this many seconds into a moment.
+    var fixedMomentTime: Double?
+    @Environment(\.accessibilityReduceMotion) private var calm
 
     private var e: CGFloat { fixedExpansion ?? (model.isOpen ? 1 : 0) }
     private var wingKey: String { model.peek.map { "\($0.key)\($0.text.count > 8)" } ?? "" }
 
     var body: some View {
         let wing = NotchLayout.wingWidth(for: model.peek)
-        let r = layout.rect(expansion: e, wing: wing)
-        let flare = layout.flare(e), corner = layout.corner(e)
+        let moment = model.isOpen ? nil : model.moment
+        let a: CGFloat = moment == nil ? 0 : fixedMomentTime.map { Motion.spring($0, response: 0.5, damping: 0.7) } ?? 1
+        let r = layout.moment(from: layout.rect(expansion: e, wing: moment == nil ? wing : 0), a)
+        let flare = layout.flare(e) + 4 * a, corner = layout.corner(e) + 16 * a
         ZStack(alignment: .topLeading) {
             NotchShape(flare: flare, corner: corner)
                 .fill(.black)
-                .shadow(color: .black.opacity(0.5 * e), radius: 14, y: 6)
+                .shadow(color: .black.opacity(0.5 * max(e, min(1, a))), radius: 14, y: 6)
                 .frame(width: r.width, height: r.height)
                 .offset(x: r.minX)
             if model.timer.isRunning || !model.timer.isIdle {
@@ -71,7 +81,22 @@ struct NotchView: View {
                     .stroke(model.timer.phase == .focus ? Palette.accent : Palette.peach, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     .opacity((model.timer.isRunning ? 1 : 0.5) * (model.showsWhileClosed ? 1 : e))
             }
-            if e < 0.5, let peek = model.peek {
+            if let moment {
+                Group {
+                    if let fixed = fixedMomentTime {
+                        MomentView(moment: moment, date: moment.startedAt.addingTimeInterval(fixed))
+                    } else {
+                        TimelineView(.animation) { MomentView(moment: moment, date: $0.date, calm: calm) }
+                    }
+                }
+                .offset(x: layout.notchCenterX - MomentView.size.width / 2, y: layout.notch.height)
+                .frame(width: layout.window.width, height: layout.window.height, alignment: .topLeading)
+                .mask(alignment: .topLeading) {
+                    NotchShape(flare: flare, corner: corner).frame(width: r.width, height: r.height).offset(x: r.minX)
+                }
+                .id(moment.id)          // one after another fades over instead of jumping
+                .transition(.opacity)
+            } else if e < 0.5, let peek = model.peek {
                 Group {
                     if peek.key == "music" { musicWings(rect: r, wing: wing) } else { wings(peek, rect: r, wing: wing) }
                 }
@@ -87,6 +112,7 @@ struct NotchView: View {
         .frame(width: layout.window.width, height: layout.window.height, alignment: .topLeading)
         .animation(fixedExpansion == nil ? .spring(response: 0.38, dampingFraction: 0.78) : nil, value: model.isOpen)
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: wingKey)
+        .animation(calm ? .easeInOut(duration: 0.25) : .spring(response: 0.5, dampingFraction: 0.7), value: model.moment?.id)
         .modifier(FileDrop(model: model, enabled: fixedExpansion == nil))
         .environment(\.colorScheme, .dark)
     }
@@ -145,7 +171,7 @@ struct NotchView: View {
     private var expanded: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 2) {
-                ForEach(BrimModel.Tab.allCases, id: \.self) { tab in
+                ForEach(model.tabs.shown, id: \.self) { tab in
                     Button { model.tab = tab } label: { Image(systemName: tab.symbol) }
                         .buttonStyle(IconTabStyle(selected: model.tab == tab))
                         .help(tab.rawValue)
@@ -192,7 +218,7 @@ struct FileDrop: ViewModifier {
     @Bindable var model: BrimModel
     var enabled: Bool
     func body(content: Content) -> some View {
-        if enabled {
+        if enabled, model.tabs.shows(.shelf) {
             content.onDrop(of: [.fileURL], isTargeted: $model.dropTargeted) { providers in
                 // One drop is one message, however many files it holds, in the order they were dragged.
                 let model = model, files = DroppedFiles(), group = DispatchGroup()
@@ -550,10 +576,12 @@ struct GlanceColumn: View {
         VStack(alignment: .leading, spacing: 14) {
             WeekStrip(today: model.now)
             Group {
-                if let track = model.track, model.tab != .player {
+                // What belongs to a hidden tab isn't shown here either.
+                let next = model.tab != .next && model.tabs.shows(.next) ? model.upcoming.first : nil
+                if let track = model.track, model.tab != .player, model.tabs.shows(.player) {
                     VStack(alignment: .leading, spacing: 10) {
                         NowPlayingCard(model: model, track: track)
-                        if let next = model.upcoming.first, model.tab != .next {
+                        if let next {
                             HStack(spacing: 6) {
                                 RoundedRectangle(cornerRadius: 1.5).fill(Color(hex: next.colorHex ?? "A196FF")).frame(width: 3, height: 22)
                                 VStack(alignment: .leading, spacing: 0) {
@@ -562,20 +590,20 @@ struct GlanceColumn: View {
                                 }
                             }
                             .contentShape(.rect)
-                            .onTapGesture { model.tab = .next }
+                            .onTapGesture { model.go(to: .next) }
                         }
                     }
-                } else if let next = model.upcoming.first, model.tab != .next {
+                } else if let next {
                     VStack(alignment: .leading, spacing: 2) {
                         Label(next.title, systemImage: "calendar").font(.caption.weight(.medium)).lineLimit(1)
                         Text(Agenda.relative(next, at: model.now)).font(.caption2).foregroundStyle(.secondary)
                     }
-                    .onTapGesture { model.tab = .next }
-                } else if model.tab == .player {
+                    .onTapGesture { model.go(to: .next) }
+                } else if model.tab == .player, model.tabs.shows(.next) {
                     Label("Nothing next", systemImage: "calendar").font(.caption).foregroundStyle(.tertiary)
-                } else {
+                } else if model.tab != .player, model.tabs.shows(.player) {
                     Label("Nothing playing", systemImage: "music.note").font(.caption).foregroundStyle(.tertiary)
-                        .onTapGesture { model.tab = .player }
+                        .onTapGesture { model.go(to: .player) }
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
@@ -639,7 +667,7 @@ struct NowPlayingCard: View {
             }
         }
         .contentShape(.rect)
-        .onTapGesture { model.tab = .player }
+        .onTapGesture { model.go(to: .player) }
         .help("Open the player")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)

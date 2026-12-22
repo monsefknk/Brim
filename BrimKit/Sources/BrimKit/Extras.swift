@@ -170,30 +170,3 @@ public struct Release: Equatable, Sendable {
         return host == "github.com" || host.hasSuffix(".github.com") || host.hasSuffix(".githubusercontent.com")
     }
 }
-
-/// Battery levels from `system_profiler -json SPBluetoothDataType`, for headphones like AirPods.
-public enum HeadphoneBattery {
-    /// "L 100% · R 90% · Case 75%", or the single level, or nil when the device reports none.
-    public static func summary(named name: String, inProfilerJSON data: Data) -> String? {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let bt = (root["SPBluetoothDataType"] as? [[String: Any]])?.first else { return nil }
-        for group in ["device_connected", "device_not_connected"] {
-            for entry in bt[group] as? [[String: Any]] ?? [] {
-                for (devName, value) in entry where devName == name || name.contains(devName) || devName.contains(name) {
-                    guard let info = value as? [String: Any] else { continue }
-                    let l = info["device_batteryLevelLeft"] as? String, r = info["device_batteryLevelRight"] as? String
-                    let c = info["device_batteryLevelCase"] as? String, main = info["device_batteryLevelMain"] as? String
-                    var bits: [String] = []
-                    if let l, let r, l == r { bits.append(l) } else {
-                        if let l { bits.append("L \(l)") }
-                        if let r { bits.append("R \(r)") }
-                    }
-                    if bits.isEmpty, let main { bits.append(main) }
-                    if let c { bits.append("Case \(c)") }
-                    return bits.isEmpty ? nil : bits.joined(separator: " · ")
-                }
-            }
-        }
-        return nil
-    }
-}

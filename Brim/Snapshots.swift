@@ -34,6 +34,11 @@ enum Snapshots {
             m.timer = timer
         }
         let focusOpen = model { m in m.timer = timer; m.tab = .focus }
+        let fewer = model { m in
+            m.timer = timer; m.tab = .focus
+            for t in [BrimModel.Tab.player, .next, .mirror, .notes] { m.setTab(t, shown: false) }
+        }
+        save(scene(fewer, e: 1, crop: 270), dir.appending(path: "fewer-tabs.png"))
         let nextUp = model { m in
             m.timer = timer; m.tab = .next; m.calendarAccess = .granted
             m.events = [
@@ -95,9 +100,6 @@ enum Snapshots {
         save(scene(mirror, e: 1, crop: 270), dir.appending(path: "open-mirror.png"))
         let volume = model { m in m.peek = Peek(key: "level", symbol: "speaker.wave.2.fill", text: "62%", priority: .alert, level: 0.62) }
         save(scene(volume, e: 0, crop: 120), dir.appending(path: "closed-volume.png"))
-        let pods = model { m in m.peek = Peek(key: "headphones", symbol: "airpodspro", text: "L 100% · R 90% · Case 75%", priority: .alert) }
-        save(scene(pods, e: 0, crop: 120), dir.appending(path: "closed-airpods.png"))
-
         // Frames for the open/close GIF.
         let frames = dir.appending(path: "frames")
         try? FileManager.default.createDirectory(at: frames, withIntermediateDirectories: true)
@@ -109,24 +111,95 @@ enum Snapshots {
         }
     }
 
+    /// Headphones, the charger and the other moments, as frames for GIFs and a few stills. The
+    /// others share one picture, all at the same time.
+    static func renderMoments(to dir: URL) {
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func model(_ m: Moment) -> BrimModel {
+            let b = BrimModel(restore: false)
+            b.now = base
+            b.setMoment(m)
+            return b
+        }
+        func frames(_ folder: String, _ count: Int, _ picture: (Double) -> some View) {
+            let f = dir.appending(path: folder)
+            try? FileManager.default.createDirectory(at: f, withIntermediateDirectories: true)
+            for i in 0..<count { autoreleasepool { save(picture(Double(i) / 25), f.appending(path: String(format: "%03d.png", i))) } }
+        }
+        func arrival(_ name: String, _ kind: HeadphoneKind, _ levels: [HeadphonePart: Double], after s: Double) -> BrimModel {
+            var a = HeadphoneArrival(name: name, kind: kind, at: base)
+            if s > 0 { a.learn(HeadphoneReport(kind: kind, levels: levels), at: base.addingTimeInterval(s)) }
+            return model(.headphones(a))
+        }
+        func power(_ connected: Bool, _ percent: Int) -> BrimModel {
+            let r = BatteryReading(percent: percent, pluggedIn: connected, charging: connected && percent < 100, minutesToEmpty: 263, minutesToFull: 48)
+            return model(.power(PowerMoment(connected: connected, reading: r, at: base)))
+        }
+        func tile(_ m: BrimModel, _ t: Double) -> some View {
+            scene(m, e: 0, crop: 200, momentTime: t).frame(width: 360, height: 200).clipped()
+        }
+        func grid(_ rows: [[BrimModel]], _ t: Double) -> some View {
+            VStack(spacing: 8) {
+                ForEach(rows.indices, id: \.self) { r in
+                    HStack(spacing: 8) { ForEach(rows[r].indices, id: \.self) { tile(rows[r][$0], t) } }
+                }
+            }
+        }
+        func happening(_ w: Happening.What) -> BrimModel { model(.happening(Happening(w, at: base))) }
+
+        let eight = [[happening(.timer(finished: .focus, next: 300)),
+                    happening(.meeting(title: "Team Standup", start: base.addingTimeInterval(300), video: true)),
+                    happening(.drive(Drive(name: "Holiday Photos", total: 512_000_000_000, free: 186_000_000_000))),
+                    happening(.airDrop(FileBatch(name: "Beach.heic", bytes: 2_400_000), sent: false))],
+                   [happening(.batteryLow(BatteryReading(percent: 20, pluggedIn: false, charging: false, minutesToEmpty: 65))),
+                    happening(.batteryFull(BatteryReading(percent: 100, pluggedIn: true, charging: false))),
+                    happening(.unlocked(hour: 9, away: 12 * 60)),
+                    happening(.download(FileBatch(name: "Holiday Video.mp4", bytes: 84_000_000)))]]
+        frames("eight", 90) { grid(eight, $0) }
+        // The file ones side by side, to look at closely.
+        let files = [[happening(.airDrop(FileBatch(name: "Beach.heic", bytes: 2_400_000), sent: false)),
+                      happening(.airDrop(FileBatch(name: "Notes.pdf", bytes: 380_000), sent: true)),
+                      happening(.download(FileBatch(name: "App.dmg", count: 3, bytes: 384_000_000)))]]
+        for t in [0.3, 0.5, 0.64, 0.76, 0.9, 1.05, 1.3, 3.2] { save(grid(files, t), dir.appending(path: String(format: "files-%.2f.png", t))) }
+        // The less common sides of them.
+        let rare = [[happening(.timer(finished: .longBreak, next: 1500)),
+                     happening(.meeting(title: "A meeting with quite a long name about the quarterly plan", start: base, video: false)),
+                     happening(.drive(Drive(name: "CARD", isCard: true, total: 64_000_000_000, free: 3_000_000_000)))],
+                    [happening(.batteryLow(BatteryReading(percent: 7, pluggedIn: false, charging: false))),
+                     happening(.batteryFull(BatteryReading(percent: 80, pluggedIn: true, charging: false))),
+                     happening(.drive(Drive(name: "Stick")))]]
+        save(grid(rare, 3.2), dir.appending(path: "rare.png"))
+        save(grid([[arrival("WH-1000XM5", .headphones, [.whole: 0.7], after: 1), arrival("Old Headphones", .headphones, [:], after: 0), power(true, 12)]], 3.4),
+             dir.appending(path: "single.png"))
+        let pods = arrival("AirPods Pro", .airPodsPro, [.left: 1, .right: 0.9, .case: 0.18], after: 1.3)
+        frames("airpods", 88) { scene(pods, e: 0, crop: 210, momentTime: $0) }
+        let plug = power(true, 64), unplug = power(false, 64)
+        frames("charger", 150) { scene($0 < 3.6 ? plug : unplug, e: 0, crop: 210, momentTime: $0 < 3.6 ? $0 : $0 - 3.6) }
+    }
+
     /// The Settings window, drawn offscreen by AppKit itself (forms don't go through ImageRenderer).
     static func renderSettings(to dir: URL) {
         let m = BrimModel(restore: false)
         m.accent = .custom(Accent.presets[0].swatch)
         m.shelf.add(["a.pdf", "b.png"].map { URL(fileURLWithPath: "/tmp/brim-demo/" + $0) })
-        for (pane, name) in [(SettingsView.Pane.general, "settings-general"), (.music, "settings-music"), (.focus, "settings-focus")] {
+        for pane in SettingsView.Pane.allCases {
+            if pane == .tabs { m.setTab(.mirror, shown: false); m.setTab(.notes, shown: false) }
+            let name = "settings-" + pane.rawValue.lowercased()
             let host = NSHostingView(rootView: SettingsView(model: m, pane: pane).environment(\.colorScheme, .dark))
-            host.frame = NSRect(x: 0, y: 0, width: 520, height: 440)
-            let w = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
+            host.frame = NSRect(origin: .zero, size: SettingsView.size)
+            let w = NSWindow(contentRect: host.frame, styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+            w.title = "Brim Settings"
             w.appearance = NSAppearance(named: .darkAqua)
             w.contentView = host
             host.layoutSubtreeIfNeeded()
             RunLoop.main.run(until: .now + 0.4)
-            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
-            host.cacheDisplay(in: host.bounds, to: rep)
+            // With the window's own frame, so that its title bar is in the picture.
+            let whole = host.superview ?? host
+            guard let rep = whole.bitmapImageRepForCachingDisplay(in: whole.bounds) else { continue }
+            whole.cacheDisplay(in: whole.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: dir.appending(path: name + ".png"))
-            print("wrote \(name).png")
         }
+        (m.showLyrics, m.coverLookup) = (false, false)     // as a new user finds them
         for page in 0..<3 {
             let host = NSHostingView(rootView: WelcomeView(model: m, done: {}, page: page))
             host.frame = NSRect(x: 0, y: 0, width: 560, height: 460)
@@ -158,7 +231,7 @@ enum Snapshots {
         }
     }
 
-    static func scene(_ m: BrimModel, e: CGFloat, crop: CGFloat) -> some View {
+    static func scene(_ m: BrimModel, e: CGFloat, crop: CGFloat, momentTime: Double? = nil) -> some View {
         let g = NotchGeometry(screen: CGRect(x: 0, y: 0, width: screenW, height: 956), safeAreaTop: notch.height,
                               leftArea: (screenW - notch.width) / 2, rightArea: (screenW - notch.width) / 2, menuBarHeight: notch.height)
         let window = g.window.size
@@ -179,7 +252,7 @@ enum Snapshots {
             .padding(.horizontal, 16)
             .frame(height: notch.height)
             .background(.black.opacity(0.18))
-            NotchView(model: m, layout: NotchLayout(window: window, open: g.open.size, notch: notch, notchCenterX: window.width / 2), fixedExpansion: e)
+            NotchView(model: m, layout: NotchLayout(window: window, open: g.open.size, notch: notch, notchCenterX: window.width / 2), fixedExpansion: e, fixedMomentTime: momentTime)
                 .frame(width: window.width, height: window.height)
         }
         .frame(width: 900, height: crop, alignment: .top)

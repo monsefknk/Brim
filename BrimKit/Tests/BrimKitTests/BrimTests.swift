@@ -614,12 +614,6 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(Release.latest(fromResponse: fake)?.zipURL == nil)
         #expect(Release.latest(fromResponse: Data(#"{"message":"API rate limit exceeded"}"#.utf8)) == nil)
     }
-
-    @Test func airPodsBattery() {
-        let json = Data(#"{"SPBluetoothDataType":[{"device_connected":[{"monsef’s AirPods Pro":{"device_batteryLevelLeft":"100%","device_batteryLevelRight":"90%","device_batteryLevelCase":"75%"}}]}]}"#.utf8)
-        #expect(HeadphoneBattery.summary(named: "monsef’s AirPods Pro", inProfilerJSON: json) == "L 100% · R 90% · Case 75%")
-        #expect(HeadphoneBattery.summary(named: "Speaker", inProfilerJSON: json) == nil)
-    }
 }
 
 @Suite struct BrightnessTests {
@@ -683,5 +677,310 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
             #expect((seen.luminance + 0.05) / 0.05 >= 4.5)
             #expect(seen.b >= seen.g)                                         // still the same kind of colour
         }
+    }
+}
+
+@Suite struct HeadphoneTests {
+    private func json(_ name: String, _ fields: String, group: String = "device_connected") -> Data {
+        Data("{\"SPBluetoothDataType\":[{\"\(group)\":[{\"\(name)\":{\(fields)}}]}]}".utf8)
+    }
+    private let pro = #""device_vendorID":"0x004C","device_productID":"0x2024","device_minorType":"Headphones""#
+    private let levels = #","device_batteryLevelLeft":"100%","device_batteryLevelRight":"90%","device_batteryLevelCase":"75%""#
+
+    @Test func readsAirPodsEvenWhenRenamed() {
+        let r = HeadphoneReport(named: "Pods of Sam", inProfilerJSON: json("Pods of Sam", pro + levels))
+        #expect(r == HeadphoneReport(kind: .airPodsPro, levels: [.left: 1, .right: 0.9, .case: 0.75]))
+        #expect(HeadphoneReport(named: "Speaker", inProfilerJSON: json("Pods of Sam", pro)) == nil)
+        // Devices that aren't connected still list the levels they had last time.
+        #expect(HeadphoneReport(named: "Pods of Sam", inProfilerJSON: json("Pods of Sam", pro + levels, group: "device_not_connected")) == nil)
+    }
+
+    @Test func otherHeadphonesHaveOneLevel() {
+        let sony = HeadphoneReport(named: "WH-1000XM5", inProfilerJSON: json("WH-1000XM5", #""device_batteryLevelMain":"70%""#))
+        #expect(sony == HeadphoneReport(kind: .headphones, levels: [.whole: 0.7]))
+        let box = HeadphoneReport(named: "Boom", inProfilerJSON: json("Boom", #""device_minorType":"Speaker""#))
+        #expect(box == HeadphoneReport(kind: .speaker, levels: [:]))
+    }
+
+    @Test func arrivalStaysLongEnoughToRead() {
+        var a = HeadphoneArrival(name: "Pods", kind: .airPodsPro, at: t0)
+        #expect(a.endsAt == t0 + 4.5 && !a.isComplete)
+        a.learn(HeadphoneReport(kind: .airPodsPro, levels: [.left: 1, .right: 0.9]), at: t0 + 0.2)
+        #expect(a.readings[.left]?.at == t0 + HeadphoneArrival.landed)       // rings wait for the landing
+        a.learn(HeadphoneReport(kind: .airPodsPro, levels: [.left: 0.99, .right: 0.9, .case: 0.5]), at: t0 + 2)
+        #expect(a.readings[.left]?.at == t0 + HeadphoneArrival.landed && a.readings[.left]?.level == 0.99)
+        #expect(a.isComplete && abs(a.endsAt.timeIntervalSince(t0) - 5.4) < 0.001)
+    }
+
+    @Test func oneConnectionIsShownOnce() {
+        var g = ArrivalGate(present: ["mouse"])
+        let first = g.update(["mouse", "pods"], at: t0)
+        let output = g.chosen("pods", at: t0 + 1)                             // becomes the output a second later
+        _ = g.update(["mouse"], at: t0 + 100)
+        let flicker = g.update(["mouse", "pods"], at: t0 + 101)               // a call starts: gone for a moment
+        _ = g.update(["mouse"], at: t0 + 200)
+        let later = g.update(["mouse", "pods"], at: t0 + 300)
+        #expect(first == "pods" && !output && flicker == nil && later == "pods")
+    }
+
+    @Test func springsStartAtRestAndSettle() {
+        #expect(Motion.spring(-1, response: 0.5, damping: 0.6) == 0 && Motion.spring(0, response: 0.5, damping: 0.6) == 0)
+        #expect(abs(Motion.spring(3, response: 0.5, damping: 0.6) - 1) < 0.001)
+        let peak = stride(from: 0.0, to: 1, by: 0.01).map { Motion.spring($0, response: 0.5, damping: 0.6) }.max()!
+        #expect(peak > 1.02 && peak < 1.2)
+    }
+}
+
+@Suite struct PowerMomentTests {
+    @Test func wordsFollowTheBattery() {
+        func words(_ connected: Bool, _ r: BatteryReading) -> [String] {
+            let m = PowerMoment(connected: connected, reading: r, at: t0)
+            return [m.title, m.detail]
+        }
+        #expect(words(true, BatteryReading(percent: 64, pluggedIn: true, charging: true, minutesToFull: 48)) == ["Charging", "Full in 0:48"])
+        #expect(words(true, BatteryReading(percent: 64, pluggedIn: true, charging: true, minutesToFull: 0)) == ["Charging", "Working out the time"])
+        #expect(words(true, BatteryReading(percent: 80, pluggedIn: true, charging: false)) == ["Plugged In", "Running on power"])
+        #expect(words(true, BatteryReading(percent: 100, pluggedIn: true, charging: false)) == ["Fully Charged", "Running on power"])
+        #expect(words(false, BatteryReading(percent: 64, pluggedIn: false, charging: false, minutesToEmpty: 263)) == ["Unplugged", "4:23 left"])
+        #expect(words(false, BatteryReading(percent: 64, pluggedIn: false, charging: false)) == ["Unplugged", "On battery"])
+    }
+
+    @Test func aMomentIsShort() {
+        let r = BatteryReading(percent: 50, pluggedIn: true, charging: true)
+        for connected in [true, false] {
+            let m = Moment.power(PowerMoment(connected: connected, reading: r, at: t0))
+            #expect(m.endsAt > t0 + 3 && m.endsAt < t0 + 5 && m.startedAt == t0)
+        }
+    }
+}
+
+@Suite struct HappeningTests {
+    private func words(_ w: Happening.What) -> [String] {
+        let h = Happening(w, at: t0)
+        return [h.title, h.detail]
+    }
+
+    @Test func wordsForEachOne() {
+        #expect(words(.timer(finished: .focus, next: 300)) == ["Focus Done", "Time for a 5 min break"])
+        #expect(words(.timer(finished: .shortBreak, next: 1500)) == ["Break Over", "Ready for 25 min of focus?"])
+        #expect(words(.batteryLow(BatteryReading(percent: 20, pluggedIn: false, charging: false, minutesToEmpty: 65))) == ["Low Battery", "1:05 left, plug in soon"])
+        #expect(words(.batteryLow(BatteryReading(percent: 10, pluggedIn: false, charging: false))) == ["Low Battery", "Plug in soon"])
+        #expect(words(.batteryFull(BatteryReading(percent: 100, pluggedIn: true, charging: false))) == ["Fully Charged", "You can unplug now"])
+        #expect(words(.batteryFull(BatteryReading(percent: 80, pluggedIn: true, charging: false)))[0] == "Charged to 80%")
+        #expect(words(.meeting(title: "Standup", start: t0 + 299, video: true)) == ["Standup", "Starts in 5 min · video call"])
+        #expect(words(.meeting(title: "Standup", start: t0 + 1, video: false)) == ["Standup", "Starting now"])
+        #expect(words(.unlocked(hour: 9, away: 12 * 60)) == ["Good Morning", "Away for 12 min"])
+        #expect(words(.unlocked(hour: 15, away: 125 * 60)) == ["Good Afternoon", "Away for 2 h 5 min"])
+        #expect(words(.unlocked(hour: 23, away: nil)) == ["Good Evening", "Welcome back"])
+    }
+
+    @Test func drivesSayWhatIsFree() {
+        let d = Drive(name: "Backup", total: 512_110_190_592, free: 186_000_000_000)
+        #expect(d.detail == "186 GB free of 512 GB")
+        #expect(abs((d.used ?? 0) - 0.637) < 0.001)
+        #expect(Drive(name: "Stick").detail == "Connected" && Drive(name: "Stick").used == nil)
+        let sizes: [(Int64, String)] = [(7_520_000_000, "7.5 GB"), (2_000_398_934_016, "2 TB"), (999_900_000, "1 GB"), (64_000_000_000, "64 GB"), (0, "0 bytes")]
+        for (bytes, text) in sizes { #expect(Drive.size(bytes) == text) }
+    }
+
+    @Test func onlyRealDrivesCount() {
+        func shown(_ c: String?, inside: Bool = false, network: Bool = false, hidden: Bool = false) -> Bool {
+            Drive.isWorthShowing(connection: c, isInternal: inside, isNetwork: network, isHidden: hidden)
+        }
+        #expect(shown("USB") && shown("PCI-Express") && shown("Secure Digital", inside: true))
+        #expect(!shown("Virtual Interface") && !shown("Disk Image"))
+        #expect(!shown("Apple Fabric", inside: true) && !shown(nil, network: true) && !shown("USB", hidden: true))
+    }
+}
+
+@Suite struct BatteryWatchTests {
+    private func on(_ p: Int) -> BatteryReading { BatteryReading(percent: p, pluggedIn: true, charging: true) }
+    private func held(_ p: Int) -> BatteryReading { BatteryReading(percent: p, pluggedIn: true, charging: false) }
+    private func off(_ p: Int) -> BatteryReading { BatteryReading(percent: p, pluggedIn: false, charging: false) }
+
+    @Test func warnsAtTwentyAndTen() {
+        var w = BatteryWatch()
+        let levels = [22, 21, 20, 19, 11, 10, 9, 5]
+        let said = levels.map { w.update(off($0), cable: false, at: t0) }
+        #expect(said == [nil, nil, .low, nil, nil, .low, nil, nil])
+        _ = w.update(on(5), cable: true, at: t0)
+        let pulled = w.update(off(15), cable: false, at: t0)       // the unplug animation just said 15%
+        let later = w.update(off(10), cable: false, at: t0)
+        #expect(pulled == nil && later == .low)
+    }
+
+    @Test func startingUpLowIsNotNews() {
+        var w = BatteryWatch()
+        let first = w.update(off(15), cable: false, at: t0)
+        let next = w.update(off(14), cable: false, at: t0 + 60)
+        #expect(first == nil && next == nil)
+    }
+
+    @Test func fullOnceChargingReallyStops() {
+        var w = BatteryWatch()
+        _ = w.update(on(99), cable: true, at: t0)
+        let paused = w.update(held(99), cable: true, at: t0 + 10)
+        let waits = w.isWaiting
+        _ = w.update(on(99), cable: true, at: t0 + 12)              // only a pause
+        let stopped = w.update(held(100), cable: true, at: t0 + 60)
+        let done = w.update(held(100), cable: true, at: t0 + 69)
+        let again = w.update(held(100), cable: true, at: t0 + 200)
+        #expect(paused == nil && waits && stopped == nil && done == .full && again == nil && !w.isWaiting)
+    }
+
+    @Test func pluggedInFullOrHeldEarlyIsNotNews() {
+        var w = BatteryWatch()
+        let already = [0.0, 30].map { w.update(held(100), cable: true, at: t0 + $0) }
+        #expect(already == [nil, nil])
+        _ = w.update(on(50), cable: true, at: t0 + 40)
+        let hot = [50.0, 80].map { w.update(held(50), cable: true, at: t0 + $0) }     // paused half full: not done
+        #expect(hot == [nil, nil])
+    }
+}
+
+@Suite struct MomentLineTests {
+    private let timer = Happening(.timer(finished: .focus, next: 300), at: t0)
+    private let drive = Happening(.drive(Drive(name: "Stick")), at: t0)
+    private var plug: Moment { .power(PowerMoment(connected: true, reading: BatteryReading(percent: 50, pluggedIn: true, charging: true), at: t0)) }
+
+    @Test func oneAfterTheOther() {
+        var l = MomentLine()
+        l.add(.happening(timer), at: t0, blocked: false)
+        l.add(.happening(drive), at: t0 + 1, blocked: false)
+        #expect(l.current?.kind == .timer)
+        l.advance(at: t0 + 5.2, blocked: false)
+        #expect(l.current?.kind == .drive && l.current?.startedAt == t0 + 5.2)
+        l.advance(at: t0 + 9.8, blocked: false)
+        #expect(l.current == nil)
+    }
+
+    @Test func theChargerComesFirst() {
+        var l = MomentLine()
+        l.add(.happening(timer), at: t0, blocked: false)
+        l.add(plug, at: t0 + 1, blocked: false)
+        #expect(l.current?.kind == .charger)
+        l.advance(at: t0 + 4.4, blocked: false)
+        #expect(l.current?.kind == .timer)                          // hardly seen, so it's shown again
+    }
+
+    @Test func waitsForTheNotchAndTheLock() {
+        var l = MomentLine()
+        l.add(plug, at: t0, blocked: true)
+        l.add(.happening(timer), at: t0, blocked: true)
+        l.add(.happening(drive), at: t0, blocked: true)
+        #expect(l.current == nil)
+        l.add(.happening(Happening(.unlocked(hour: 9, away: 600), at: t0 + 600)), at: t0 + 600, blocked: false)
+        #expect(l.current?.kind == .unlock)
+        l.advance(at: t0 + 603.4, blocked: false)
+        #expect(l.current?.kind == .timer)
+        l.advance(at: t0 + 604, blocked: true)                      // opened: gone
+        l.advance(at: t0 + 610, blocked: false)
+        #expect(l.current == nil)                                   // and the drive is old news
+    }
+
+    @Test func forgetsWhatIsNoLongerTrue() {
+        var l = MomentLine()
+        let low = Happening(.batteryLow(BatteryReading(percent: 20, pluggedIn: false, charging: false)), at: t0)
+        l.add(.happening(low), at: t0, blocked: false)
+        l.forget(.lowBattery)
+        #expect(l.current == nil)
+        l.add(.happening(drive), at: t0, blocked: false)
+        l.add(.happening(Happening(.drive(Drive(name: "Second partition")), at: t0)), at: t0, blocked: false)
+        l.advance(at: t0 + 4.6, blocked: false)
+        #expect(l.current == nil)
+    }
+}
+
+@Suite struct DownloadsTests {
+    private let now = Date(timeIntervalSince1970: 1_700_000_000)
+    private func mark(_ agent: String, _ id: String, age: TimeInterval = 1) -> String {
+        "0083;" + String(UInt64(1_700_000_000 - age), radix: 16) + ";" + agent + ";" + id
+    }
+    private func file(_ id: UInt64, _ name: String, _ mark: String?, size: Int64 = 1_000_000) -> FolderEntry {
+        FolderEntry(id: id, name: name, size: size, mark: mark)
+    }
+
+    @Test func airDropAndDownloadsAreToldApart() {
+        let old = file(1, "old.pdf", mark("sharingd", "A", age: 90000))
+        var w = DownloadsWatch(present: [old])
+        let photo = file(2, "Beach.heic", mark("sharingd", "B")), second = file(3, "Cat.heic", mark("sharingd", "C"))
+        let app = file(4, "App.dmg", mark("Safari", "D")), chat = file(5, "chat.jpg", mark("WhatsApp", ""))
+        let got = w.update([old, photo, second, app, chat], at: now)
+        #expect(got == [.init(origin: .airDrop, files: FileBatch(name: "Beach.heic", count: 2, bytes: 2_000_000)),
+                        .init(origin: .browser, files: FileBatch(name: "App.dmg", bytes: 1_000_000))])
+        let again = w.update([old, photo, second, app, chat], at: now + 5)
+        #expect(again.isEmpty && !w.isWaiting)
+    }
+
+    @Test func renamingMovingAndUnzippingAreNotNews() {
+        let zip = file(1, "photos.zip", mark("Brave", "Z"))
+        var w = DownloadsWatch(present: [])
+        let first = w.update([zip], at: now)
+        let unzipped = FolderEntry(id: 2, name: "photos", size: 0, isFolder: true, mark: mark("Brave", "Z"))
+        let moved = file(3, "from-desktop.pdf", mark("sharingd", "M", age: 86400))
+        let second = w.update([file(1, "renamed.zip", mark("Brave", "Z")), unzipped, moved], at: now + 3)
+        #expect(first.count == 1 && second.isEmpty)
+    }
+
+    @Test func waitsUntilADownloadIsDone() {
+        var w = DownloadsWatch(present: [])
+        let during = w.update([file(1, "Movie.mp4.crdownload", nil), file(2, "Firefox.zip", nil, size: 0), file(3, ".hidden", mark("sharingd", "H"))], at: now)
+        let waits = w.isWaiting                                    // for Firefox's empty stand-in
+        let done = w.update([file(1, "Movie.mp4", mark("Chrome", "K")), file(9, "Firefox.zip", mark("Firefox", "F"))], at: now + 2)
+        #expect(during.isEmpty && waits && !w.isWaiting)
+        #expect(done == [.init(origin: .browser, files: FileBatch(name: "Firefox.zip", count: 2, bytes: 2_000_000))])
+    }
+
+    @Test func aMarkCanComeAMomentLater() {
+        var w = DownloadsWatch(present: [])
+        let bare = w.update([file(1, "note.txt", nil)], at: now)
+        let marked = w.update([file(1, "note.txt", mark("sharingd", "N"))], at: now + 2)
+        #expect(bare.isEmpty && marked.count == 1)
+        // Something saved here by hand never gets one, and stops being waited for.
+        _ = w.update([file(2, "mine.txt", nil)], at: now)
+        _ = w.update([file(2, "mine.txt", nil)], at: now + 7)
+        #expect(!w.isWaiting)
+    }
+
+    @Test func wordsAndPictures() {
+        func words(_ w: Happening.What) -> [String] { let h = Happening(w, at: t0); return [h.title, h.detail] }
+        #expect(words(.airDrop(FileBatch(name: "Beach.heic", bytes: 2_400_000), sent: false)) == ["Beach.heic", "Received with AirDrop · 2.4 MB"])
+        #expect(words(.airDrop(FileBatch(name: "a.pdf", count: 3), sent: true)) == ["3 files", "Sent with AirDrop"])
+        #expect(words(.download(FileBatch(name: "App.dmg", bytes: 84_000_000))) == ["App.dmg", "Downloaded · 84 MB"])
+        let symbols = ["a.HEIC", "b.mov", "c.zip", "d.pdf", "Folder"].map { FileBatch(name: $0).symbol }
+        #expect(symbols == ["photo.fill", "film.fill", "zipper.page", "doc.text.fill", "folder.fill"])
+        let asks = MomentKind.allCases.filter(\.needsDownloads)
+        #expect(asks == [.airDrop, .download])
+    }
+}
+
+@Suite struct TabChoiceTests {
+    private let all = ["music", "focus", "shelf", "notes"]
+
+    @Test func hidingKeepsTheOrder() {
+        var c = TabChoice(all: all)
+        c.set("focus", shown: false)
+        c.set("music", shown: false)
+        c.set("music", shown: true)
+        #expect(c.shown == ["music", "shelf", "notes"] && !c.shows("focus"))
+    }
+
+    @Test func oneTabAlwaysStays() {
+        var c = TabChoice(all: all)
+        for t in all { c.set(t, shown: false) }
+        #expect(c.shown == ["notes"] && !c.canHide("notes"))
+        #expect(TabChoice(all: all, hidden: Set(all)).shown == all)
+        #expect(TabChoice(all: all, hidden: ["gone", "focus"]).hidden == ["focus"])
+    }
+
+    @Test func swipesSkipHiddenTabs() {
+        let c = TabChoice(all: all, hidden: ["focus", "shelf"])
+        #expect(c.step(from: "music", by: 1) == "notes" && c.step(from: "notes", by: -1) == "music")
+        #expect(c.step(from: "notes", by: 1) == nil && c.step(from: "music", by: -1) == nil)
+    }
+
+    @Test func hidingTheOpenTabMovesToTheNearest() {
+        let c = TabChoice(all: all, hidden: ["focus", "notes"])
+        #expect(c.nearest(to: "focus") == "shelf" && c.nearest(to: "notes") == "shelf" && c.nearest(to: "music") == "music")
     }
 }

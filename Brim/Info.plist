@@ -28,5 +28,9 @@
 	<string>Brim shows your next meetings in the notch and reminds you before they start.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Brim shows a small mirror from your camera while the Mirror tab is open.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Brim shows an animation when an AirDrop or a download arrives. It reads the names and sizes of the files there and never opens them.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>© 2026 Monsef Kounka. MIT License.</string>
 </dict>
 </plist>

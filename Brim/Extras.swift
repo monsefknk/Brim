@@ -19,6 +19,7 @@ final class LevelWatcher {
     private var notifications: IONotificationPortRef?
     private var interest: io_object_t = 0
     private var brightness = BrightnessWatch()
+    private var arrivals = ArrivalGate()
     static weak var shared: LevelWatcher?
 
     init(model: BrimModel) { self.model = model }
@@ -29,6 +30,12 @@ final class LevelWatcher {
                                               mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, .main) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.outputChanged(announce: true) }
+        }
+        arrivals = ArrivalGate(present: Set(Self.bluetoothOutputs().keys))     // already there: no news
+        var list = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
+                                              mElement: kAudioObjectPropertyElementMain)
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &list, .main) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.devicesChanged() }
         }
         outputChanged(announce: false)
         watchBrightness()
@@ -49,7 +56,9 @@ final class LevelWatcher {
         guard device != kAudioObjectUnknown else { return }
         AudioObjectAddPropertyListener(device, &volume, outputLevelChanged, nil)
         AudioObjectAddPropertyListener(device, &mute, outputLevelChanged, nil)
-        if announce, Self.isBluetooth(device), model.showsWhileClosed, model.headphonePopups { announceHeadphones(Self.name(of: device)) }
+        if announce, Self.isBluetooth(device), let id = Self.text(device, kAudioDevicePropertyDeviceUID), arrivals.chosen(id, at: .now) {
+            announceHeadphones(Self.text(device, kAudioObjectPropertyName) ?? "Headphones")
+        }
     }
 
     fileprivate func volumeChanged(on changed: AudioObjectID) {
@@ -99,22 +108,49 @@ final class LevelWatcher {
         return t == kAudioDeviceTransportTypeBluetooth || t == kAudioDeviceTransportTypeBluetoothLE
     }
 
-    private static func name(of device: AudioObjectID) -> String {
-        var name: Unmanaged<CFString>?, size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        var addr = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        guard AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &name) == noErr, let n = name?.takeRetainedValue() else { return "Headphones" }
-        return n as String
+    private static func text(_ device: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
+        var value: Unmanaged<CFString>?, size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(device, &addr, 0, nil, &size, &value) == noErr else { return nil }
+        return value?.takeRetainedValue() as String?
+    }
+
+    /// The Bluetooth devices that can play sound now: their identifiers and names.
+    private static func bluetoothOutputs() -> [String: String] {
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal,
+                                              mElement: kAudioObjectPropertyElementMain)
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var size = UInt32(0)
+        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr, size > 0 else { return [:] }
+        var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return [:] }
+        var found: [String: String] = [:]
+        for id in ids.prefix(Int(size) / MemoryLayout<AudioObjectID>.size) where isBluetooth(id) {
+            var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams, mScope: kAudioDevicePropertyScopeOutput,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            var bytes = UInt32(0)
+            guard AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &bytes) == noErr, bytes > 0, let uid = text(id, kAudioDevicePropertyDeviceUID) else { continue }
+            found[uid] = text(id, kAudioObjectPropertyName) ?? "Headphones"
+        }
+        return found
     }
 
     // Headphones
 
+    private func devicesChanged() {
+        let outputs = Self.bluetoothOutputs()
+        if let id = arrivals.update(Set(outputs.keys), at: .now), let name = outputs[id] { announceHeadphones(name) }
+    }
+
     private func announceHeadphones(_ name: String) {
-        let lower = name.lowercased()
-        let symbol = lower.contains("airpods max") ? "airpodsmax" : lower.contains("airpods pro") ? "airpodspro"
-            : lower.contains("airpods") ? "airpods" : lower.contains("beats") ? "beats.headphones" : "headphones"
-        model.post(Peek(key: "headphones", symbol: symbol, text: "Connected", priority: .alert, duration: 3))
-        // The battery levels show up a moment after connecting; system_profiler takes a second or two.
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2.5) {
+        guard model.animates(.headphones) else { return }
+        NotchController.log("brim: headphones connected")
+        askForLevels(name, for: model.showArrival(name: name, kind: HeadphoneKind(name: name)))
+    }
+
+    /// The levels come in over the first seconds, often the buds before the case, so it asks a few times.
+    private func askForLevels(_ name: String, for id: UUID) {
+        DispatchQueue.global(qos: .userInitiated).async {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler")
             p.arguments = ["-json", "-detailLevel", "basic", "SPBluetoothDataType"]
@@ -124,10 +160,11 @@ final class LevelWatcher {
             guard (try? p.run()) != nil else { return }
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             p.waitUntilExit()
-            guard let summary = HeadphoneBattery.summary(named: name, inProfilerJSON: data) else { return }
+            let report = HeadphoneReport(named: name, inProfilerJSON: data)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    self.model.post(Peek(key: "headphones", symbol: symbol, text: summary, priority: .alert, duration: 4))
+                    guard let shown = self.model.learn(report, for: id), !shown.isComplete else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { self.askForLevels(name, for: id) } }
                 }
             }
         }
@@ -236,10 +273,22 @@ extension BrimModel {
         let urls = paths.map { URL(fileURLWithPath: $0) }
         NSApp.activate(ignoringOtherApps: true)
         if service.canPerform(withItems: urls) {
+            // The service only keeps a weak hold on this.
+            let sender = AirDropSender { [weak self] in self?.airDropped(urls) }
+            airDropSender = sender
+            service.delegate = sender
             service.perform(withItems: urls)
         } else {
             post(Peek(key: "airdrop", symbol: "exclamationmark.circle", text: "AirDrop is off", duration: 3))
         }
+    }
+
+    private func airDropped(_ urls: [URL]) {
+        NotchController.log("brim: airdrop sent")
+        airDropSender = nil
+        guard animates(.airDrop), let first = urls.first else { return }
+        let bytes = urls.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+        show(.happening(Happening(.airDrop(FileBatch(name: first.lastPathComponent, count: urls.count, bytes: bytes), sent: true), at: .now)))
     }
 
     static let releasesURL = URL(string: "https://api.github.com/repos/monsefknk/Brim/releases/latest")!
@@ -277,6 +326,7 @@ extension BrimModel {
 
     /// Checks at most once a day.
     func checkForUpdatesIfDue() {
+        guard checksForUpdates else { return }
         let last = defaults?.double(forKey: "lastUpdateCheck") ?? 0
         if Date.now.timeIntervalSince1970 - last > 20 * 3600 { checkForUpdates(manual: false) }
     }
@@ -361,7 +411,7 @@ enum Updater {
       if mv "$3" "$2"; then rm -rf "$old"; else mv "$old" "$2"; fi
     fi
     rm -rf "$3"
-    /usr/bin/open "$2"
+    /usr/bin/open -g "$2"
     """
 
     static func swapAfterQuit(current: URL, with staged: URL) throws {
@@ -509,8 +559,12 @@ struct WelcomeView: View {
                     Toggle("", isOn: Binding(get: { model.calendarAccess == .granted }, set: { model.setCalendar($0) })).labelsHidden()
                 }
                 Divider().opacity(0.4)
-                WelcomeRow(symbol: "text.quote", title: "Lyrics", text: "Song name and artist go to lrclib.net.") {
+                WelcomeRow(symbol: "text.quote", title: "Lyrics", text: "Song title, artist, album and length go to lrclib.net.") {
                     Toggle("", isOn: $model.showLyrics).labelsHidden()
+                }
+                Divider().opacity(0.4)
+                WelcomeRow(symbol: "photo", title: "Missing covers", text: "Song title and artist go to Apple's iTunes catalogue.") {
+                    Toggle("", isOn: $model.coverLookup).labelsHidden()
                 }
                 Divider().opacity(0.4)
                 WelcomeRow(symbol: "power", title: "Open at login", text: "So the notch is always ready.") {
@@ -571,4 +625,12 @@ struct SlimLevel: View {
         .frame(height: 5)
         .animation(.snappy(duration: 0.18), value: level)
     }
+}
+
+/// Hears from macOS when an AirDrop has gone out.
+@MainActor
+final class AirDropSender: NSObject, NSSharingServiceDelegate {
+    private let sent: () -> Void
+    init(sent: @escaping () -> Void) { self.sent = sent }
+    func sharingService(_ service: NSSharingService, didShareItems items: [Any]) { sent() }
 }
