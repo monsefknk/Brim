@@ -631,17 +631,27 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         readings.map { w.feed($0.0, idle: $0.2, at: t0 + $0.1) }
     }
 
+    /// Readings that move evenly from a level, untouched by hand. Spelled out: older compilers give up on it in one line.
+    private func ramp(_ steps: ClosedRange<Int>, level: Double, by rise: Double, from start: Double, every gap: Double) -> [(Double, Double, Double)] {
+        steps.map { step -> (Double, Double, Double) in
+            let n = Double(step)
+            let light: Double = level + n * rise
+            let time: Double = start + n * gap
+            return (light, time, 0)
+        }
+    }
+
     @Test func keyPressesShowWhetherTheyJumpOrFade() {
         var w = BrightnessWatch()
         let jump = shown(&w, [(0.5, 0, 0), (0.5625, 60, 0)])
         #expect(jump == [false, true])                   // the first reading is just where it is
-        let fade = shown(&w, (1...6).map { (0.5625 + Double($0) * 0.0104, 120 + Double($0) * 0.04, 0) })
+        let fade = shown(&w, ramp(1...6, level: 0.5625, by: 0.0104, from: 120, every: 0.04))
         #expect(fade.contains(true))                     // a fade over a quarter second
     }
 
     @Test func slowDriftStaysHidden() {
         var w = BrightnessWatch()
-        let drift = shown(&w, (0...40).map { (0.5 + Double($0) * 0.005, Double($0) * 0.2, 0) })
+        let drift = shown(&w, ramp(0...40, level: 0.5, by: 0.005, from: 0, every: 0.2))
         #expect(!drift.contains(true))
     }
 
