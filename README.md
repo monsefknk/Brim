@@ -62,9 +62,11 @@ as it opens; swipe up with two fingers to put it away.
   so nothing is polled).
 - **Lyrics**: the line being sung sits under the artist, in the cover's colour. Timed lyrics come
   from [LRCLIB](https://lrclib.net), a free, open lyrics database; Brim sends it only the song's title,
-  artist, album and length, once per song. Turn it off in Settings › Music.
+  artist, album and length. If that exact song isn't there, it searches by title and artist and takes a
+  version only if its length matches. Turn it off in Settings › Music.
 - **Slim volume and brightness bar** beside the closed notch whenever either changes. Volume comes
-  from Core Audio change events; brightness is read from the backlight's public registry entry.
+  from Core Audio change events, brightness from the built-in display's registry entry, which announces
+  every change (Apple silicon Macs). The light sensor's slow drift, dimming and wake-ups stay quiet.
   (macOS's own grey box still appears too: only private hacks can hide it.)
 - **Headphones**: when AirPods or other Bluetooth headphones become the output, a pop-up shows them,
   then their battery (left, right and case for AirPods).
@@ -79,7 +81,8 @@ as it opens; swipe up with two fingers to put it away.
   <img src="screenshots/welcome-1.png" width="420" alt="Welcome to Brim"> <img src="screenshots/welcome-3.png" width="420" alt="Permissions, explained">
 - **Updates from GitHub**: Brim checks this repo's latest release once a day and offers it in a
   pop-up and in Settings › About. It installs the new version only if it's signed by the same
-  developer as the copy you're running, then restarts itself.
+  developer as the copy you're running, then restarts itself. The new copy is checked in place before
+  the old one goes, and the old one comes back if the swap fails.
 - **A calm layout**: icon tabs (names on hover), the player on its own with nothing beside it, and a
   side column on the other tabs that holds only the week, what's playing and what's next.
 - **Focus timer**: 25-minute sessions, short breaks, and a long break after every fourth session. The
@@ -87,7 +90,7 @@ as it opens; swipe up with two fingers to put it away.
   counting across relaunches.
 - **Shelf**: drop files on the notch to park them, then drag them out into any app. The right-click
   menu has Open, Show in Finder, AirDrop, Copy Path and Remove. Files that no longer exist are
-  forgotten.
+  forgotten; files on a disk that's only disconnected stay.
 - **Next up** (optional, asks for Calendar access): what's on now and next, with a **Join** button when
   the event has a Zoom, Meet, Teams, Webex or FaceTime link. A reminder peeks out 10, 5 and 1 minutes
   before.
@@ -105,7 +108,8 @@ as it opens; swipe up with two fingers to put it away.
   Optimized Battery Charging or a charge limit; hover for the explanation).
   Low-battery warnings come at 20, 10 and 5 percent, once each per discharge; plugging in re-arms them.
 - **Gestures and feel**: hover to open, with a trackpad tick. Two-finger swipe **up** closes it, and it
-  stays closed while your pointer rests there. Swipe **down** on the notch opens it at once.
+  stays closed while your pointer rests there. Swipe **down** on the notch opens it at once, and
+  **left** or **right** turns to the next or previous tab.
 - **⌃⌥B** opens or closes it from the keyboard. Carbon hot keys need no Accessibility permission.
 - **Settings window**: the menu bar icon has just two items, **Settings…** (⌘,) and **Quit Brim**.
   Settings has General (login, trackpad feedback, what shows beside the notch, calendar, shortcuts,
@@ -153,7 +157,7 @@ as it opens; swipe up with two fingers to put it away.
 - **Peeks** start their clock only when shown. A charging peek hidden behind "Focus done" still gets
   its full three seconds afterwards.
 
-All of this logic is in `BrimKit`, as pure value types with injected time. **46 tests**:
+All of this logic is in `BrimKit`, as pure value types with injected time. **73 tests**:
 
 ```bash
 cd BrimKit && swift test
@@ -161,15 +165,17 @@ cd BrimKit && swift test
 
 ## Light on the Mac
 
-Measured on a 14″ MacBook Pro, closed and idle, with `top` and `footprint` over 20 seconds while the
-Mac was in use:
+Closed and idle, with `top`, `ps` and `footprint`, while the Mac was in use. The first two columns are
+from the work that made version 1.0 light; 1.2 was measured on a MacBook Air (M2) over 50 seconds, soon
+after launch:
 
-| | Before | After |
-|---|---|---|
-| CPU | ~3.3% | ~0.05% |
-| Energy impact | ~3.3 | ~0.05 |
-| Wake-ups | ~60 / s | ~0.1 / s |
-| Memory | 34 MB | 24 MB |
+| | Before | After | 1.2 |
+|---|---|---|---|
+| CPU | ~3.3% | ~0.05% | ~0.2% |
+| Wake-ups | ~60 / s | ~0.1 / s | ~0.1 / s |
+| Memory | 34 MB | 24 MB | 22 MB |
+
+Memory grows with use, as covers and the camera are loaded: about 60 MB after half an hour in 1.1.
 
 What changed:
 - **No global mouse watching while closed.** A small window over the notch notices the pointer or a
@@ -177,7 +183,8 @@ What changed:
 - **An adaptive clock.** Brim ticks every 0.5 s while open or fading a message, every 1 s for a
   running timer, and every 5 s otherwise. Timer tolerance lets macOS batch the wake-ups.
 - **Events instead of polling.** Battery changes come from an IOKit run-loop source and track changes
-  from Music and Spotify notifications. CPU and memory are sampled only while the notch is open.
+  from Music and Spotify notifications, volume from Core Audio, and brightness from the display's
+  registry entry. CPU and memory are sampled only while the notch is open.
 - **No redundant redraws or writes.** Observable values are set only when they change, the timer is
   saved only when its state changes, and window-server calls happen only on a real change.
 

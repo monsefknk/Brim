@@ -67,7 +67,7 @@ struct NotchView: View {
                 .offset(x: r.minX)
             if model.timer.isRunning || !model.timer.isIdle {
                 ProgressTrace(rect: r, flare: flare, corner: corner, fraction: model.timer.progress(at: model.now))
-                    .stroke(model.timer.phase == .focus ? Color.accentColor : Palette.peach, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .stroke(model.timer.phase == .focus ? Palette.lavender : Palette.peach, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     .opacity(model.timer.isRunning ? 1 : 0.5)
             }
             if e < 0.5, let peek = model.peek {
@@ -137,8 +137,8 @@ struct NotchView: View {
 
     private func peekColor(_ peek: Peek) -> Color {
         if peek.key == "lowBattery" || (peek.key == "battery" && model.battery?.isLow == true) { return .red }
-        if peek.key == "battery", model.battery?.pluggedIn == true { return .green }
-        return peek.priority == .alert ? Color.accentColor : .white
+        if peek.key == "battery", model.battery?.pluggedIn == true { return Palette.lavender }
+        return peek.priority == .alert ? Palette.lavender : .white
     }
 
     // MARK: Open
@@ -161,7 +161,7 @@ struct NotchView: View {
                 }
                 Spacer()
                 if let a = model.awake {
-                    Image(systemName: "cup.and.saucer.fill").font(.caption).foregroundStyle(Color.accentColor)
+                    Image(systemName: "cup.and.saucer.fill").font(.caption).foregroundStyle(Palette.lavender)
                         .help(a.label(at: model.now)).accessibilityLabel(a.label(at: model.now))
                 }
                 if let b = model.battery { BatteryBadge(reading: b) }
@@ -195,19 +195,27 @@ struct FileDrop: ViewModifier {
     func body(content: Content) -> some View {
         if enabled {
             content.onDrop(of: [.fileURL], isTargeted: $model.dropTargeted) { providers in
-                let model = model
-                for p in providers {
-                    _ = p.loadObject(ofClass: URL.self) { url, _ in
-                        guard let url else { return }
-                        Task { @MainActor in model.addToShelf([url]) }
-                    }
+                // One drop is one message, however many files it holds, in the order they were dragged.
+                let model = model, files = DroppedFiles(), group = DispatchGroup()
+                for (i, p) in providers.enumerated() {
+                    group.enter()
+                    _ = p.loadObject(ofClass: URL.self) { url, _ in files.set(url, at: i); group.leave() }
                 }
+                group.notify(queue: .main) { MainActor.assumeIsolated { model.addToShelf(files.urls) } }
                 return true
             }
         } else {
             content
         }
     }
+}
+
+/// Collects the files of one drop; each arrives on a queue of its own.
+private final class DroppedFiles: @unchecked Sendable {
+    private let lock = NSLock()
+    private var found: [Int: URL] = [:]
+    func set(_ url: URL?, at i: Int) { lock.withLock { found[i] = url } }
+    var urls: [URL] { lock.withLock { found.sorted { $0.key < $1.key }.map(\.value) } }
 }
 
 /// The tab row: icons only, the selected one on a soft pill. Names show on hover and to VoiceOver.
@@ -257,7 +265,7 @@ struct FocusPane: View {
             ZStack {
                 Circle().stroke(.white.opacity(0.1), lineWidth: 6)
                 Circle().trim(from: 0, to: t.progress(at: now))
-                    .stroke(t.phase == .focus ? Color.accentColor : Palette.peach, style: StrokeStyle(lineWidth: 6, lineCap: .round))
+                    .stroke(t.phase == .focus ? Palette.lavender : Palette.peach, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Text(FocusTimer.clock(t.remaining(at: now)))
                     .font(.system(size: 22, weight: .semibold, design: .rounded).monospacedDigit())
@@ -270,7 +278,7 @@ struct FocusPane: View {
                 Text(t.phase.title).font(.title3.weight(.semibold))
                 HStack(spacing: 6) {
                     ForEach(0..<4, id: \.self) { i in
-                        Circle().fill(i < t.completedFocus % 4 ? Color.accentColor : .white.opacity(0.15)).frame(width: 8, height: 8)
+                        Circle().fill(i < t.completedFocus % 4 ? Palette.lavender : .white.opacity(0.15)).frame(width: 8, height: 8)
                     }
                     Text(t.completedFocus == 1 ? "1 session done" : "\(t.completedFocus) sessions done").font(.caption).foregroundStyle(.secondary).padding(.leading, 4)
                 }
@@ -293,7 +301,7 @@ struct ShelfPane: View {
     var body: some View {
         if model.shelf.items.isEmpty {
             VStack(spacing: 8) {
-                Image(systemName: "tray.and.arrow.down").font(.system(size: 30)).foregroundStyle(model.dropTargeted ? Color.accentColor : .secondary)
+                Image(systemName: "tray.and.arrow.down").font(.system(size: 30)).foregroundStyle(model.dropTargeted ? Palette.lavender : .secondary)
                 Text("Drop files on the notch to keep them here").font(.callout.weight(.medium))
                 Text("Drag them out again into any app or folder.").font(.caption).foregroundStyle(.secondary)
             }
@@ -302,7 +310,9 @@ struct ShelfPane: View {
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 let tiles = HStack(spacing: 12) {
-                    ForEach(scrolls ? model.shelf.items : Array(model.shelf.items.prefix(3))) { item in ShelfTile(item: item) { model.shelf.remove(item.path) } }
+                    ForEach(scrolls ? model.shelf.items : Array(model.shelf.items.prefix(3))) { item in
+                        ShelfTile(item: item, airDrop: { model.airDrop([item.path]) }, remove: { model.shelf.remove(item.path) })
+                    }
                 }
                 if scrolls { ScrollView(.horizontal, showsIndicators: false) { tiles } } else { tiles.frame(maxWidth: .infinity, alignment: .leading).clipped() }
                 HStack {
@@ -311,7 +321,7 @@ struct ShelfPane: View {
                     Button { model.airDrop(model.shelf.items.map(\.path)) } label: {
                         Label("AirDrop", systemImage: "dot.radiowaves.up.forward")
                     }
-                    .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Palette.lavender)
                     .help("Send everything on the shelf with AirDrop")
                     Button("Clear") { model.shelf.removeAll() }.buttonStyle(.plain).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         .padding(.leading, 10)
@@ -323,6 +333,7 @@ struct ShelfPane: View {
 
 struct ShelfTile: View {
     var item: Shelf.Item
+    var airDrop: () -> Void
     var remove: () -> Void
     @State private var hovering = false
     var body: some View {
@@ -343,10 +354,7 @@ struct ShelfTile: View {
         .contextMenu {
             Button("Open") { NSWorkspace.shared.open(URL(fileURLWithPath: item.path)) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.path)]) }
-            Button("AirDrop…") {
-                NSApp.activate(ignoringOtherApps: true)
-                NSSharingService(named: .sendViaAirDrop)?.perform(withItems: [URL(fileURLWithPath: item.path)])
-            }
+            Button("AirDrop…", action: airDrop)
             Button("Copy Path") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(item.path, forType: .string) }
             Divider()
             Button("Remove from Shelf", action: remove)
@@ -409,7 +417,7 @@ struct EventRow: View {
             }
             Spacer()
             Text(Agenda.relative(event, at: now)).font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(live ? Color.accentColor : .secondary)
+                .foregroundStyle(live ? Palette.lavender : .secondary)
             if let url = event.joinURL {
                 Button("Join") { NSWorkspace.shared.open(url) }
                     .buttonStyle(ProminentStyle(compact: true))
@@ -464,7 +472,7 @@ struct BatteryBadge: View {
             Text("\(reading.percent)%").monospacedDigit()
             Image(systemName: reading.symbol)
                 .symbolRenderingMode(.palette)
-                .foregroundStyle(reading.isLow ? .red : reading.pluggedIn ? .green : .white, .white.opacity(0.5))
+                .foregroundStyle(reading.isLow ? .red : reading.pluggedIn ? Palette.lavender : .white, .white.opacity(0.5))
         }
         .font(.caption.weight(.medium))
         .foregroundStyle(.secondary)
@@ -596,7 +604,7 @@ struct WeekStrip: View {
                         .font(.system(size: 11, weight: isToday ? .bold : .regular).monospacedDigit())
                         .foregroundStyle(isToday ? .black : .secondary)
                         .frame(width: 20, height: 20)
-                        .background(isToday ? Color.accentColor : .clear, in: .circle)
+                        .background(isToday ? Palette.lavender : .clear, in: .circle)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -647,7 +655,7 @@ struct LoadBar: View {
             Text(label).font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary).fixedSize()
             GeometryReader { g in
                 Capsule().fill(.white.opacity(0.1))
-                Capsule().fill(value > 0.85 ? Palette.peach : Color.accentColor.opacity(0.85)).frame(width: max(3, g.size.width * value))
+                Capsule().fill(value > 0.85 ? Palette.peach : Palette.lavender.opacity(0.85)).frame(width: max(3, g.size.width * value))
             }
             .frame(height: 4)
             Text(value, format: .percent.precision(.fractionLength(0))).font(.system(size: 9).monospacedDigit()).foregroundStyle(.secondary).fixedSize()
@@ -728,7 +736,7 @@ struct ToolTileLabel: View {
     @State private var hovering = false
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 16, weight: .medium)).foregroundStyle(active ? Color.accentColor : .white)
+            Image(systemName: symbol).font(.system(size: 16, weight: .medium)).foregroundStyle(active ? Palette.lavender : .white)
                 .frame(height: 22, alignment: .leading)    // same height for every icon, so the titles line up
             Text(title).font(.caption.weight(.semibold))
             Text(detail).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1)
@@ -737,7 +745,7 @@ struct ToolTileLabel: View {
         .padding(.leading, 10).padding(.top, 9)
         .frame(width: 112, height: 78, alignment: .topLeading)
         .background(.white.opacity(active ? 0.14 : hovering ? 0.11 : 0.07), in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(active ? Color.accentColor.opacity(0.6) : .clear))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(active ? Palette.lavender.opacity(0.6) : .clear))
         .onHover { hovering = $0 }
     }
 }

@@ -33,6 +33,7 @@ final class BrimModel {
             updateCamera()
             if isOpen {
                 if openToPlayer { tab = .player }
+                shelf.prune()
                 refreshTrack(); sampleLoad()
             }
             scheduleClock()
@@ -43,47 +44,49 @@ final class BrimModel {
     // Saved only when they actually change: tick() runs the timer's mutating check often.
     var timer = FocusTimer() { didSet { if timer != oldValue { save(); scheduleClock() } } }
     var shelf = Shelf() { didSet { if shelf != oldValue { save() } } }
-    var notes = "" { didSet { defaults.set(notes, forKey: "notes") } }
+    var notes = "" { didSet { defaults?.set(notes, forKey: "notes") } }
     var peek: Peek?
     var now = Date.now
     var dropTargeted = false
 
     // Settings
-    var haptics = true { didSet { defaults.set(haptics, forKey: "haptics") } }
+    var haptics = true { didSet { defaults?.set(haptics, forKey: "haptics") } }
     var focusMinutes = 25 {
         didSet {
-            defaults.set(focusMinutes, forKey: "focusMinutes")
+            defaults?.set(focusMinutes, forKey: "focusMinutes")
             timer.focusLength = TimeInterval(focusMinutes * 60)
             if timer.phase == .focus && !timer.isRunning { timer.reset() }
         }
     }
     var playerSource = PlayerSource.automatic {
-        didSet { defaults.set(playerSource.rawValue, forKey: "playerSource"); track = nil; playerHint = nil; refreshTrack() }
+        didSet { defaults?.set(playerSource.rawValue, forKey: "playerSource"); track = nil; playerHint = nil; refreshTrack() }
     }
-    var artworkStyle = ArtworkStyle.vinyl { didSet { defaults.set(artworkStyle.rawValue, forKey: "artworkStyle") } }
-    var openToPlayer = true { didSet { defaults.set(openToPlayer, forKey: "openToPlayer") } }
+    var artworkStyle = ArtworkStyle.vinyl { didSet { defaults?.set(artworkStyle.rawValue, forKey: "artworkStyle") } }
+    var openToPlayer = true { didSet { defaults?.set(openToPlayer, forKey: "openToPlayer") } }
     /// A tiny cover and level meter beside the closed notch while music plays.
-    var musicInNotch = true { didSet { defaults.set(musicInNotch, forKey: "musicInNotch"); if musicInNotch { refreshTrack() }; tick() } }
-    var batteryInNotch = true { didSet { defaults.set(batteryInNotch, forKey: "batteryInNotch"); tick() } }
+    var musicInNotch = true { didSet { defaults?.set(musicInNotch, forKey: "musicInNotch"); if musicInNotch { refreshTrack() }; tick() } }
+    var batteryInNotch = true { didSet { defaults?.set(batteryInNotch, forKey: "batteryInNotch"); tick() } }
     var battery: BatteryReading?
     var cameraAccess = CameraAccess.unknown
     @ObservationIgnored let camera = Camera()
-    var swatches = SwatchHistory() { didSet { defaults.set(try? JSONEncoder().encode(swatches), forKey: "swatches") } }
+    var swatches = SwatchHistory() { didSet { defaults?.set(try? JSONEncoder().encode(swatches), forKey: "swatches") } }
     var awake: AwakeSession?
     private var awakeAssertion: IOPMAssertionID = 0
     var track: Track?
     var lyrics: Lyrics?
-    @ObservationIgnored var lyricsKey = ""
-    var showLyrics = true { didSet { defaults.set(showLyrics, forKey: "showLyrics"); if showLyrics { lyricsKey = ""; loadLyrics(for: track) } else { lyrics = nil } } }
-    var levelBars = true { didSet { defaults.set(levelBars, forKey: "levelBars") } }
-    var headphonePopups = true { didSet { defaults.set(headphonePopups, forKey: "headphonePopups") } }
+    @ObservationIgnored var lyricsGate = FetchGate()
+    var showLyrics = true { didSet { defaults?.set(showLyrics, forKey: "showLyrics"); if showLyrics { lyricsGate.reset(); loadLyrics(for: track) } else { lyrics = nil } } }
+    var levelBars = true { didSet { defaults?.set(levelBars, forKey: "levelBars") } }
+    var headphonePopups = true { didSet { defaults?.set(headphonePopups, forKey: "headphonePopups") } }
     var update: Release?
     var updateStatus: String?
     var trackFetchedAt = Date.now
     /// The cover of the current song, and a colour taken from it for the player's glow.
     var artwork: NSImage?
-    var artworkTint: Color = .accentColor
-    @ObservationIgnored private var artworkKey = ""
+    var artworkTint: Color = Palette.lavender
+    @ObservationIgnored private var artworkGate = FetchGate()
+    /// Brightness changes are ignored until then: plugging in or out can change it by itself.
+    @ObservationIgnored var quietLevelsUntil = Date.distantPast
     /// Shown in the player when the chosen source can't be read, with what to do about it.
     var playerHint: String?
     var cpu = 0.0
@@ -98,10 +101,13 @@ final class BrimModel {
     private var announced: [String: Set<Int>] = [:]
     private var lastEventLoad = Date.distantPast
     @ObservationIgnored private let store = EKEventStore()
-    let defaults = UserDefaults.standard
+    /// Where everything is saved. Nil for demo models (README pictures, the stress run): they must
+    /// never write over someone's real notes and shelf.
+    @ObservationIgnored let defaults: UserDefaults?
 
     init(restore: Bool = true) {
-        guard restore else { return }
+        defaults = restore ? .standard : nil
+        guard let defaults else { return }
         if let d = defaults.data(forKey: "timer"), let t = try? JSONDecoder().decode(FocusTimer.self, from: d) { timer = t }
         if let d = defaults.data(forKey: "shelf"), let s = try? JSONDecoder().decode(Shelf.self, from: d) { shelf = s }
         notes = defaults.string(forKey: "notes") ?? ""
@@ -220,6 +226,7 @@ final class BrimModel {
     func reset() { timer.reset(); tick() }
 
     func addToShelf(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
         let new = shelf.add(urls)
         tab = .shelf
         Haptics.tap(self, .generic)
@@ -229,7 +236,7 @@ final class BrimModel {
     // MARK: Calendar
 
     func setCalendar(_ on: Bool) {
-        defaults.set(on, forKey: "calendar")
+        defaults?.set(on, forKey: "calendar")
         guard on else { calendarAccess = .off; events = []; return }
         Task {
             let granted = (try? await store.requestFullAccessToEvents()) ?? false
@@ -275,8 +282,8 @@ final class BrimModel {
     }
 
     private func save() {
-        defaults.set(try? JSONEncoder().encode(timer), forKey: "timer")
-        defaults.set(try? JSONEncoder().encode(shelf), forKey: "shelf")
+        defaults?.set(try? JSONEncoder().encode(timer), forKey: "timer")
+        defaults?.set(try? JSONEncoder().encode(shelf), forKey: "shelf")
     }
 
     /// Reads the internal battery through IOKit's public power-source API. Peeks when the charger is
@@ -291,6 +298,7 @@ final class BrimModel {
               let reading = BatteryReading(description: desc) else { return }
         defer { if battery != reading { battery = reading } }
         if let last = battery, last.pluggedIn != reading.pluggedIn {
+            quietLevelsUntil = .now.addingTimeInterval(2)
             post(Peek(key: "power", symbol: reading.pluggedIn ? "bolt.fill" : "powerplug",
                       text: reading.pluggedIn ? "Charging \(reading.percent)%" : "On battery", priority: .info, duration: 3))
         }
@@ -428,9 +436,8 @@ final class BrimModel {
     /// Fetches the cover once per song: Music hands over the image, the others an address.
     private func loadArtwork(for track: Track?) {
         guard let track else { return }       // keep the last cover while nothing is reported
-        guard track.songKey != artworkKey else { return }
-        artworkKey = track.songKey
         let key = track.songKey
+        guard artworkGate.shouldFetch(key, at: .now) else { return }
         Task {
             if track.player == .music {
                 let data = await withCheckedContinuation { done in
@@ -440,28 +447,28 @@ final class BrimModel {
             }
             // The player's own cover address, or else Apple's catalogue (Music streams have no cover over AppleScript).
             var image: NSImage?
-            if let address = track.artworkURL, let url = URL(string: address), url.scheme == "https" {
-                image = await Self.fetchImage(url)
-            }
-            if image == nil, let search = CatalogArtwork.searchURL(for: track),
-               let data = try? await URLSession.shared.data(from: search).0,
-               let art = CatalogArtwork.artworkURL(fromSearchResponse: data, for: track) {
-                image = await Self.fetchImage(art)
+            do {
+                if let address = track.artworkURL, let url = URL(string: address), url.scheme == "https" {
+                    image = NSImage(data: try await URLSession.shared.data(from: url).0)
+                }
+                if image == nil, let search = CatalogArtwork.searchURL(for: track) {
+                    let data = try await URLSession.shared.data(from: search).0
+                    if let art = CatalogArtwork.artworkURL(fromSearchResponse: data, for: track) {
+                        image = NSImage(data: try await URLSession.shared.data(from: art).0)
+                    }
+                }
+            } catch {
+                self.artworkGate.failed(key, at: .now)      // offline: try again in a while
             }
             self.setArtwork(image, key: key)
         }
     }
 
-    private static func fetchImage(_ url: URL) async -> NSImage? {
-        guard let data = try? await URLSession.shared.data(from: url).0 else { return nil }
-        return NSImage(data: data)
-    }
-
     private func setArtwork(_ image: NSImage?, key: String) {
-        guard key == artworkKey else { return }    // a newer song arrived meanwhile
+        guard key == artworkGate.key else { return }    // a newer song arrived meanwhile
         NotchController.log("brim: cover for \(key): \(image.map { "\(Int($0.size.width))×\(Int($0.size.height))" } ?? "none")")
         artwork = image
-        artworkTint = image.flatMap(Self.tint(of:)) ?? .accentColor
+        artworkTint = image.flatMap(Self.tint(of:)) ?? Palette.lavender
     }
 
     /// The cover's average colour, made bright enough to glow on black.

@@ -29,7 +29,10 @@ struct BrimMenu: View {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = BrimModel(restore: !ProcessInfo.processInfo.arguments.contains("-snapshot"))
+    /// Pictures and the stress run use made-up content, so they get a model that saves nothing.
+    private static let isDemo = ProcessInfo.processInfo.arguments.contains { $0 == "-snapshot" || $0 == "-settings-snapshot" }
+        || ProcessInfo.processInfo.environment["BRIM_STRESS"] != nil
+    let model = BrimModel(restore: !isDemo)
     var notch: NotchController?
     var levels: LevelWatcher?
 
@@ -57,6 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         check.tolerance = 600
         RunLoop.main.add(check, forMode: .common)
         if ProcessInfo.processInfo.environment["BRIM_STRESS"] != nil { stress() }
+        // Tries the updater on a local zip. It goes through the same signature checks as a download.
+        if let zip = ProcessInfo.processInfo.environment["BRIM_UPDATE_ZIP"] { model.install(from: URL(fileURLWithPath: zip)) }
     }
 
     /// Debug only: what crashed before, fast. Flips the camera tab on and off, and presses
@@ -139,7 +144,11 @@ final class NotchController {
 
         // Scrolls reach us only while the pointer is over the notch (elsewhere the panel ignores the mouse).
         monitors.append(NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
-            MainActor.assumeIsolated { self?.scrolled(e) ?? false } ? nil : e
+            MainActor.assumeIsolated {
+                // Brim's own Settings window scrolls too; that's not a swipe on the notch.
+                guard let self, e.window === self.panel || e.window === self.hotZone else { return false }
+                return self.scrolled(e)
+            } ? nil : e
         } as Any)
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.remeasure() }
@@ -250,6 +259,7 @@ final class NotchController {
     }
 
     /// Two-finger swipe up closes the open notch; swipe down on the closed notch opens it at once.
+    /// Left and right go to the next and the previous tab, the way pages turn.
     /// Returns true if the event was used.
     private func scrolled(_ e: NSEvent) -> Bool {
         let scale = e.hasPreciseScrollingDeltas ? 1.0 : 10.0
@@ -259,7 +269,7 @@ final class NotchController {
             e.phase.contains(.began) || e.phase.contains(.mayBegin) ? .began :
             e.phase.contains(.ended) || e.phase.contains(.cancelled) ? .ended :
             e.phase.contains(.changed) ? .changed : .none
-        guard let dir = swipe.feed(fingerDX: e.scrollingDeltaX * scale * flip, fingerDY: e.scrollingDeltaY * scale * flip, phase: phase, at: .now) else { return false }
+        guard let dir = swipe.feed(fingerDX: -e.scrollingDeltaX * scale * flip, fingerDY: e.scrollingDeltaY * scale * flip, phase: phase, at: .now) else { return false }
         switch dir {
         case .up where hover.isOpen:
             openedByShortcut = false
@@ -270,9 +280,21 @@ final class NotchController {
             hover.force(at: .now); apply()
             setIgnoresMouse(false)
             return true
+        case .left where hover.isOpen: return turnTab(by: 1)
+        case .right where hover.isOpen: return turnTab(by: -1)
         default:
             return false
         }
+    }
+
+    private func turnTab(by step: Int) -> Bool {
+        // A full shelf scrolls sideways itself (three files fit).
+        if model.tab == .shelf, model.shelf.items.count > 3 { return false }
+        let tabs = BrimModel.Tab.allCases
+        guard let i = tabs.firstIndex(of: model.tab), tabs.indices.contains(i + step) else { return false }
+        model.tab = tabs[i + step]
+        Haptics.tap(model, .alignment)
+        return true
     }
 
     /// Setting this talks to the window server, so only do it when the value changes.

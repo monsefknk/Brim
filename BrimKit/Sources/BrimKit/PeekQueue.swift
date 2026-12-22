@@ -33,7 +33,9 @@ public struct PeekQueue: Sendable {
     public mutating func post(_ peek: Peek) {
         counter += 1
         if let i = entries.firstIndex(where: { $0.peek.key == peek.key }) {
-            entries[i].peek = peek; entries[i].added = counter   // keep its shown clock if already showing
+            entries[i].peek = peek; entries[i].added = counter
+            // News, so it gets its full time again: holding a volume key keeps the bar up, without a blink.
+            entries[i].shownSince = nil
         } else {
             entries.append(Entry(peek: peek, added: counter, shownSince: nil))
         }

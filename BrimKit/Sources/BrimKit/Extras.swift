@@ -60,6 +60,68 @@ public enum LyricsSource {
               let lrc = a.syncedLyrics else { return nil }
         return Lyrics(lrc: lrc)
     }
+
+    /// The exact lookup misses when the album is named differently ("… - Single") or the title carries
+    /// "(feat. …)". This asks for the song by its plain title instead. It needs the song's length, to
+    /// tell versions apart.
+    public static func searchURL(for track: Track) -> URL? {
+        let title = plainTitle(track.title)
+        guard !title.isEmpty, !track.artist.isEmpty, track.duration > 0 else { return nil }
+        var c = URLComponents(string: "https://lrclib.net/api/search")!
+        c.queryItems = [URLQueryItem(name: "track_name", value: title), URLQueryItem(name: "artist_name", value: track.artist)]
+        return c.url
+    }
+
+    /// The timed lyrics from a search answer that fit the song: same title and artist, and a length
+    /// within 2 seconds, or the lines would drift from the music.
+    public static func lyrics(fromSearchResponse data: Data, for track: Track) -> Lyrics? {
+        struct Item: Decodable { let trackName: String?; let artistName: String?; let duration: Double?; let syncedLyrics: String? }
+        guard let items = try? JSONDecoder().decode([Item].self, from: data) else { return nil }
+        let title = plain(plainTitle(track.title)), artist = plain(track.artist)
+        var best: (off: Double, lyrics: Lyrics)?
+        for item in items {
+            guard let length = item.duration, let lrc = item.syncedLyrics else { continue }
+            let off = abs(length - track.duration)
+            guard off <= 2, off < best?.off ?? .infinity else { continue }
+            guard plain(plainTitle(item.trackName ?? "")) == title else { continue }
+            let theirs = plain(item.artistName ?? "")
+            guard !theirs.isEmpty, theirs.contains(artist) || artist.contains(theirs) else { continue }
+            if let lyrics = Lyrics(lrc: lrc) { best = (off, lyrics) }
+        }
+        return best?.lyrics
+    }
+
+    /// "Song (feat. X) [Remastered]" and "Song - 2011 Remaster" are both "Song".
+    static func plainTitle(_ title: String) -> String {
+        let extra = "(feat|ft|featuring|with|remaster|remastered|single|album|deluxe|bonus|explicit)"
+        var t = title.replacingOccurrences(of: "(?i)\\s*[(\\[][^)\\]]*\\b\(extra)\\b[^)\\]]*[)\\]]", with: "", options: .regularExpression)
+        t = t.replacingOccurrences(of: "(?i)\\s+[-–]\\s+[^-–]*\\b(remaster|remastered|single|album) ?(version|edit|mix)?\\b.*$", with: "", options: .regularExpression)
+        let trimmed = t.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? title : trimmed
+    }
+
+    private static func plain(_ s: String) -> String {
+        let folded = s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).replacingOccurrences(of: "’", with: "'")
+        return folded.trimmingCharacters(in: .whitespaces)
+    }
+}
+
+/// Fetches something once per song. If the network failed, the same song may be tried again after a
+/// minute; an answer of "there is none" is final.
+public struct FetchGate: Sendable {
+    public private(set) var key = ""
+    private var retryAt: Date?
+    public init() {}
+
+    /// Whether to fetch for this song now. Remembers it as the current one.
+    public mutating func shouldFetch(_ song: String, at now: Date) -> Bool {
+        if song != key { key = song; retryAt = nil; return true }
+        guard let r = retryAt, now >= r else { return false }
+        retryAt = nil
+        return true
+    }
+    public mutating func failed(_ song: String, at now: Date) { if song == key { retryAt = now.addingTimeInterval(60) } }
+    public mutating func reset() { key = ""; retryAt = nil }
 }
 
 /// "1.2.3" style versions, as GitHub release tags ("v1.2") and the app's own version give them.
@@ -86,7 +148,8 @@ public struct AppVersion: Comparable, Sendable, CustomStringConvertible {
 /// The newest release on GitHub, from the API's "latest release" answer.
 public struct Release: Equatable, Sendable {
     public var version: AppVersion
-    public var zipURL: URL
+    /// The download, if the release has one. Without it, Brim points to the release's page.
+    public var zipURL: URL?
     public var pageURL: URL
     public var notes: String
 
@@ -96,11 +159,15 @@ public struct Release: Equatable, Sendable {
         struct Asset: Decodable { let name: String; let browser_download_url: String }
         struct Answer: Decodable { let tag_name: String; let html_url: String; let body: String?; let draft: Bool?; let prerelease: Bool?; let assets: [Asset] }
         guard let a = try? JSONDecoder().decode(Answer.self, from: data), a.draft != true, a.prerelease != true,
-              let v = AppVersion(a.tag_name), let page = URL(string: a.html_url),
-              let zip = a.assets.first(where: { $0.name.hasSuffix(".zip") }).flatMap({ URL(string: $0.browser_download_url) }),
-              zip.scheme == "https", zip.host?.hasSuffix("github.com") == true || zip.host?.hasSuffix("githubusercontent.com") == true
+              let v = AppVersion(a.tag_name), let page = URL(string: a.html_url), isGitHub(page)
         else { return nil }
+        let zip = a.assets.first { $0.name.hasSuffix(".zip") }.flatMap { URL(string: $0.browser_download_url) }.flatMap { isGitHub($0) ? $0 : nil }
         return Release(version: v, zipURL: zip, pageURL: page, notes: a.body ?? "")
+    }
+
+    private static func isGitHub(_ url: URL) -> Bool {
+        guard url.scheme == "https", let host = url.host?.lowercased() else { return false }
+        return host == "github.com" || host.hasSuffix(".github.com") || host.hasSuffix(".githubusercontent.com")
     }
 }
 

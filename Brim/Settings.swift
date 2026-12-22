@@ -175,7 +175,7 @@ struct SettingsView: View {
             Text("Your MacBook's notch, put to work.").foregroundStyle(.secondary)
             Group {
                 if let update = model.update {
-                    Button("Update to \(update.version)") { model.installUpdate() }.buttonStyle(ProminentStyle())
+                    Button(update.zipURL == nil ? "Get \(update.version.description) on GitHub" : "Update to \(update.version.description)") { model.installUpdate() }.buttonStyle(ProminentStyle())
                     Link("What's new", destination: update.pageURL).font(.callout)
                 } else {
                     Button("Check for Updates") { model.checkForUpdates(manual: true) }

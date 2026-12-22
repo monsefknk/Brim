@@ -33,9 +33,15 @@ public struct Shelf: Codable, Equatable, Sendable {
     public mutating func remove(_ path: String) { items.removeAll { $0.path == path } }
     public mutating func removeAll() { items = [] }
 
-    /// Drops items whose file no longer exists.
+    /// Drops items whose file no longer exists. A file on a disk that isn't connected right now stays:
+    /// it's away, not gone.
     public mutating func prune(exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) {
-        items.removeAll { !exists($0.path) }
+        items.removeAll { item in
+            if exists(item.path) { return false }
+            let parts = item.path.split(separator: "/")
+            let away = parts.count > 2 && parts[0] == "Volumes" && !exists("/Volumes/\(parts[1])")
+            return !away
+        }
     }
 
     /// "3 files · 2 images" style summary for the peek.

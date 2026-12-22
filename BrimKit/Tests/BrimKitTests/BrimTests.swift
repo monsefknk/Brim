@@ -145,6 +145,18 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(q.count == 1 && q.current(at: t0)?.text == "80%")
     }
 
+    @Test func aRepeatedPeekGetsItsFullTimeAgain() {
+        var q = PeekQueue()
+        // A volume key held for 3 s: a new level every 0.2 s, each worth 1.6 s on screen.
+        for i in 0...15 {
+            let t = t0 + Double(i) * 0.2
+            q.post(Peek(key: "level", symbol: "speaker", text: "\(i)%", priority: .alert, duration: 1.6))
+            #expect(q.current(at: t)?.text == "\(i)%")
+        }
+        #expect(q.current(at: t0 + 3 + 1.5)?.key == "level")
+        #expect(q.current(at: t0 + 3 + 1.7) == nil)
+    }
+
     @Test func untimedPeeksStayUntilRemoved() {
         var q = PeekQueue()
         q.post(Peek(key: "timer", symbol: "timer", text: "12:00", priority: .ambient, duration: nil))
@@ -171,6 +183,13 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         var s = Shelf(capacity: 3)
         for n in 1...5 { s.add([URL(fileURLWithPath: "/tmp/\(n).txt")]) }
         #expect(s.items.map(\.name) == ["5.txt", "4.txt", "3.txt"])
+    }
+
+    @Test func pruneKeepsFilesOnADisconnectedDisk() {
+        var s = Shelf()
+        s.add(["/Volumes/Stick/a.pdf", "/Volumes/Here/b.pdf", "/Users/me/c.pdf"].map { URL(fileURLWithPath: $0) })
+        s.prune { $0 == "/Volumes/Here" }              // that disk is connected, but its file is gone
+        #expect(s.items.map(\.path) == ["/Volumes/Stick/a.pdf"])
     }
 
     @Test func pruneForgetsMissingFiles() {
@@ -242,13 +261,26 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(fired == [.up])
     }
 
-    @Test func smallOrSidewaysMovementIsIgnored() {
+    @Test func smallOrSlantedMovementIsIgnored() {
         var s = SwipeDetector()
         _ = s.feed(fingerDX: 0, fingerDY: 0, phase: .began, at: t0)
         #expect(s.feed(fingerDX: 0, fingerDY: -12, phase: .changed, at: t0) == nil)
         #expect(s.feed(fingerDX: 0, fingerDY: 0, phase: .ended, at: t0) == nil)       // too short
         _ = s.feed(fingerDX: 0, fingerDY: 0, phase: .began, at: t0 + 1)
-        #expect(s.feed(fingerDX: 60, fingerDY: 30, phase: .changed, at: t0 + 1) == nil) // mostly horizontal
+        #expect(s.feed(fingerDX: 50, fingerDY: 30, phase: .changed, at: t0 + 1) == nil) // neither up nor sideways
+        _ = s.feed(fingerDX: 0, fingerDY: 0, phase: .began, at: t0 + 2)
+        #expect(s.feed(fingerDX: 30, fingerDY: 0, phase: .changed, at: t0 + 2) == nil)  // sideways needs more
+    }
+
+    @Test func sidewaysSwipesFireOncePerGesture() {
+        var s = SwipeDetector()
+        var fired: [SwipeDetector.Direction] = []
+        for (n, dx) in [(0.0, -9.0), (1.0, 9.0)] {
+            _ = s.feed(fingerDX: 0, fingerDY: 0, phase: .began, at: t0 + n)
+            for i in 1...20 { if let d = s.feed(fingerDX: dx, fingerDY: 1, phase: .changed, at: t0 + n + Double(i) * 0.01) { fired.append(d) } }
+            _ = s.feed(fingerDX: 0, fingerDY: 0, phase: .ended, at: t0 + n + 0.3)
+        }
+        #expect(fired == [.left, .right])
     }
 
     @Test func downSwipes() {
@@ -528,6 +560,43 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(LyricsSource.lyrics(fromResponse: Data(#"{"syncedLyrics":null,"instrumental":true}"#.utf8)) == nil)
     }
 
+    @Test func lyricsSearchPicksTheRightVersion() {
+        let t = Track(player: .music, title: "Demons (feat. Someone) [Remastered]", artist: "Doja Cat", album: "Demons - Single", isPlaying: true, position: 0, duration: 196.4)
+        let url = LyricsSource.searchURL(for: t)!.absoluteString
+        #expect(url.hasPrefix("https://lrclib.net/api/search?track_name=Demons&"))
+        let answer = Data("""
+        [{"trackName":"Demons","artistName":"Imagine Dragons","duration":196,"syncedLyrics":"[00:01.00] wrong artist"},
+         {"trackName":"Demons","artistName":"Doja Cat","duration":240,"syncedLyrics":"[00:01.00] wrong length"},
+         {"trackName":"Demons","artistName":"Doja Cat","duration":196.2,"syncedLyrics":null},
+         {"trackName":"demons","artistName":"Doja Cat, Someone","duration":197,"syncedLyrics":"[00:01.00] right"}]
+        """.utf8)
+        #expect(LyricsSource.lyrics(fromSearchResponse: answer, for: t)?.line(at: 2) == "right")
+        var live = t; live.duration = 0
+        #expect(LyricsSource.searchURL(for: live) == nil)           // no length, no way to tell versions apart
+    }
+
+    @Test func plainTitles() {
+        #expect(LyricsSource.plainTitle("Heroes - 2017 Remaster") == "Heroes")
+        #expect(LyricsSource.plainTitle("Heroes - Single Version") == "Heroes")
+        #expect(LyricsSource.plainTitle("One (Live)") == "One (Live)")           // another recording
+        #expect(LyricsSource.plainTitle("Stay With Me") == "Stay With Me")
+        #expect(LyricsSource.plainTitle("Anti-Hero") == "Anti-Hero")
+        #expect(LyricsSource.plainTitle("(With You)") == "(With You)")
+    }
+
+    @Test func failedFetchesAreRetriedAfterAMinute() {
+        var g = FetchGate()
+        let once = [0.0, 500].map { g.shouldFetch("a", at: t0 + $0) }
+        #expect(once == [true, false])                   // once per song
+        g.failed("a", at: t0 + 500)
+        let again = [530.0, 561, 562].map { g.shouldFetch("a", at: t0 + $0) }
+        #expect(again == [false, true, false])
+        let next = g.shouldFetch("b", at: t0 + 600)
+        g.failed("a", at: t0 + 600)                      // an old song's failure
+        let later = g.shouldFetch("b", at: t0 + 900)
+        #expect(next && !later)
+    }
+
     @Test func versionsCompare() {
         #expect(AppVersion("v1.1")! > AppVersion("1.0")!)
         #expect(AppVersion("1.10")! > AppVersion("1.9")!)
@@ -541,14 +610,66 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
          "assets":[{"name":"Brim.zip","browser_download_url":"https://github.com/monsefknk/Brim/releases/download/v1.1/Brim.zip"}]}
         """.utf8)
         let r = Release.latest(fromResponse: json)
-        #expect(r?.version == AppVersion("1.1")! && r?.zipURL.lastPathComponent == "Brim.zip")
+        #expect(r?.version == AppVersion("1.1")! && r?.zipURL?.lastPathComponent == "Brim.zip")
         let elsewhere = Data(#"{"tag_name":"v9","html_url":"https://x.y","assets":[{"name":"a.zip","browser_download_url":"https://evil.example/a.zip"}]}"#.utf8)
         #expect(Release.latest(fromResponse: elsewhere) == nil)
+        // A release without a download is still news; a download from anywhere else isn't one.
+        let page = #""tag_name":"v9","html_url":"https://github.com/monsefknk/Brim/releases/tag/v9""#
+        let bare = Release.latest(fromResponse: Data("{\(page),\"assets\":[]}".utf8))
+        #expect(bare?.version == AppVersion("9")! && bare?.zipURL == nil)
+        let fake = Data("{\(page),\"assets\":[{\"name\":\"a.zip\",\"browser_download_url\":\"https://evilgithub.com/a.zip\"}]}".utf8)
+        #expect(Release.latest(fromResponse: fake)?.zipURL == nil)
+        #expect(Release.latest(fromResponse: Data(#"{"message":"API rate limit exceeded"}"#.utf8)) == nil)
     }
 
     @Test func airPodsBattery() {
         let json = Data(#"{"SPBluetoothDataType":[{"device_connected":[{"monsef’s AirPods Pro":{"device_batteryLevelLeft":"100%","device_batteryLevelRight":"90%","device_batteryLevelCase":"75%"}}]}]}"#.utf8)
         #expect(HeadphoneBattery.summary(named: "monsef’s AirPods Pro", inProfilerJSON: json) == "L 100% · R 90% · Case 75%")
         #expect(HeadphoneBattery.summary(named: "Speaker", inProfilerJSON: json) == nil)
+    }
+}
+
+@Suite struct BrightnessTests {
+    @Test func curveMatchesTheSlider() {
+        // Slider position and light output, read off a MacBook Air whose display peaks at 420.
+        for (slider, light) in [(0.0, 0.0), (0.25, 12.36), (0.5, 140), (0.6408, 185.93), (0.7608, 241.09), (1, 420)] {
+            #expect(abs(BrightnessCurve.slider(light: light, full: 420)! - slider) < 0.01)
+        }
+        #expect(BrightnessCurve.slider(light: 500, full: 420) == 1)
+        #expect(BrightnessCurve.slider(light: 10, full: 0) == nil)
+    }
+
+    /// Feeds readings of (level, seconds, idle) and returns which ones showed the bar.
+    private func shown(_ w: inout BrightnessWatch, _ readings: [(Double, Double, Double)]) -> [Bool] {
+        readings.map { w.feed($0.0, idle: $0.2, at: t0 + $0.1) }
+    }
+
+    @Test func keyPressesShowWhetherTheyJumpOrFade() {
+        var w = BrightnessWatch()
+        let jump = shown(&w, [(0.5, 0, 0), (0.5625, 60, 0)])
+        #expect(jump == [false, true])                   // the first reading is just where it is
+        let fade = shown(&w, (1...6).map { (0.5625 + Double($0) * 0.0104, 120 + Double($0) * 0.04, 0) })
+        #expect(fade.contains(true))                     // a fade over a quarter second
+    }
+
+    @Test func slowDriftStaysHidden() {
+        var w = BrightnessWatch()
+        let drift = shown(&w, (0...40).map { (0.5 + Double($0) * 0.005, Double($0) * 0.2, 0) })
+        #expect(!drift.contains(true))
+    }
+
+    @Test func dimmingAndComingBackStayHidden() {
+        var w = BrightnessWatch()
+        // Nobody there, so macOS dims; back again; and then a real key press.
+        let seen = shown(&w, [(0.8, 0, 0), (0.4, 120, 120), (0.8, 200, 0), (0.7375, 210, 0)])
+        #expect(seen == [false, false, false, true])
+    }
+
+    @Test func quietAroundAWakeUp() {
+        var w = BrightnessWatch()
+        _ = shown(&w, [(0.8, 0, 0)])
+        w.quiet(until: t0 + 3)
+        let seen = shown(&w, [(0.2, 1, 0), (0.8, 2, 0), (0.86, 4, 0)])
+        #expect(seen == [false, false, true])
     }
 }

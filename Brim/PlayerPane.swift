@@ -108,7 +108,7 @@ struct PlayerPane: View {
 
     private func emptyHint(_ source: PlayerSource) -> String {
         switch source {
-        case .automatic: "Play something in Music or Spotify. Pick another source in Brim's menu."
+        case .automatic: "Play something in Music or Spotify. Pick another source in Settings."
         case .music: "Play something in Music."
         case .spotify: "Play something in Spotify."
         case .youtubeMusic: "Play something on music.youtube.com."

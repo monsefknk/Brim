@@ -7,64 +7,55 @@ import SwiftUI
 
 // MARK: - Volume, brightness and headphones
 
-/// Watches the sound output and the screen's brightness and posts a slim bar beside the notch when
-/// either changes, and a pop-up when headphones become the output. Volume and headphones come as
-/// Core Audio events; brightness is read from the backlight's public registry entry a few times a
-/// second (a cheap read), and only a step-sized change shows, so auto-brightness drifting doesn't.
+/// Watches the sound output and the built-in display's brightness and posts a slim bar beside the
+/// notch when either changes, and a pop-up when headphones become the output. Everything here is an
+/// event from Core Audio or the I/O registry; nothing is polled.
 @MainActor
 final class LevelWatcher {
     private let model: BrimModel
     private var device = AudioObjectID(kAudioObjectUnknown)
-    private var volumeListener: AudioObjectPropertyListenerBlock?
     private var quietUntil = Date.distantPast
-    private var lastBrightness: Double?
-    private var backlight: io_service_t = 0
-    private var brightnessTimer: Timer?
+    private var display: io_registry_entry_t = 0
+    private var notifications: IONotificationPortRef?
+    private var interest: io_object_t = 0
+    private var brightness = BrightnessWatch()
+    static weak var shared: LevelWatcher?
 
     init(model: BrimModel) { self.model = model }
 
     func start() {
+        Self.shared = self
         var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
                                               mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, .main) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.outputChanged(announce: true) }
         }
         outputChanged(announce: false)
-
-        backlight = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleARMBacklight"))
-        lastBrightness = readBrightness()
-        if backlight != 0 {
-            let t = Timer(timeInterval: 0.35, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.checkBrightness() } }
-            t.tolerance = 0.1
-            RunLoop.main.add(t, forMode: .common)
-            brightnessTimer = t
-        }
+        watchBrightness()
     }
 
     // Volume
 
+    /// Volume listeners are plain functions: Swift wraps a closure in a new block for every call, so
+    /// Core Audio never found the one to remove, and every switch of output left another behind.
     private func outputChanged(announce: Bool) {
-        var addr = volumeAddress
-        if let listener = volumeListener, device != kAudioObjectUnknown {
-            AudioObjectRemovePropertyListenerBlock(device, &addr, .main, listener)
-            var mute = muteAddress
-            AudioObjectRemovePropertyListenerBlock(device, &mute, .main, listener)
+        var volume = volumeAddress, mute = muteAddress
+        if device != kAudioObjectUnknown {
+            AudioObjectRemovePropertyListener(device, &volume, outputLevelChanged, nil)
+            AudioObjectRemovePropertyListener(device, &mute, outputLevelChanged, nil)
         }
         device = Self.defaultOutput()
         quietUntil = .now.addingTimeInterval(1)     // switching devices isn't a volume change
         guard device != kAudioObjectUnknown else { return }
-        let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in MainActor.assumeIsolated { self?.volumeChanged() } }
-        volumeListener = listener
-        AudioObjectAddPropertyListenerBlock(device, &addr, .main, listener)
-        var mute = muteAddress
-        AudioObjectAddPropertyListenerBlock(device, &mute, .main, listener)
+        AudioObjectAddPropertyListener(device, &volume, outputLevelChanged, nil)
+        AudioObjectAddPropertyListener(device, &mute, outputLevelChanged, nil)
         if announce, Self.isBluetooth(device), model.headphonePopups { announceHeadphones(Self.name(of: device)) }
     }
 
-    private func volumeChanged() {
-        guard Date.now > quietUntil, model.levelBars, let v = Self.volume(of: device) else { return }
+    fileprivate func volumeChanged(on changed: AudioObjectID) {
+        guard changed == device, Date.now > quietUntil, model.levelBars, let v = Self.volume(of: device) else { return }
         let muted = Self.isMuted(device) || v < 0.005
-        NotchController.log("brim: volume \(Int(v * 100))%\(muted ? " muted" : "")")
+        NotchController.log("brim: volume \(Int((v * 100).rounded()))%\(muted ? " muted" : "")")
         let symbol = muted ? "speaker.slash.fill" : v < 0.34 ? "speaker.wave.1.fill" : v < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
         model.post(Peek(key: "level", symbol: symbol, text: muted ? "Muted" : "\(Int((v * 100).rounded()))%",
                         priority: .alert, duration: 1.6, level: muted ? 0 : Double(v)))
@@ -144,45 +135,98 @@ final class LevelWatcher {
 
     // Brightness
 
-    private func readBrightness() -> Double? {
-        guard backlight != 0,
-              let params = IORegistryEntryCreateCFProperty(backlight, "IODisplayParameters" as CFString, kCFAllocatorDefault, 0)?
-                .takeRetainedValue() as? [String: Any],
-              let b = params["brightness"] as? [String: Any],
-              let value = (b["value"] as? NSNumber)?.doubleValue, let max = (b["max"] as? NSNumber)?.doubleValue, max > 0
-        else { return nil }
-        return min(1, Swift.max(0, value / max))
+    /// The built-in display's registry entry carries its light output and announces every change.
+    private func watchBrightness() {
+        var entries: io_iterator_t = 0
+        let match = ["IOProviderClass": "IOService", "IOPropertyExistsMatch": "IOMFBBrightnessLevel"] as CFDictionary
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, match, &entries) == KERN_SUCCESS else { return }
+        while case let entry = IOIteratorNext(entries), entry != 0 {
+            if display == 0, Self.number(entry, "external") != 1, Self.number(entry, "BLNitsCap") != nil { display = entry } else { IOObjectRelease(entry) }
+        }
+        IOObjectRelease(entries)
+        guard display != 0, let port = IONotificationPortCreate(kIOMainPortDefault) else {
+            NotchController.log("brim: no built-in display to watch")
+            return
+        }
+        notifications = port
+        IONotificationPortSetDispatchQueue(port, .main)
+        let added = IOServiceAddInterestNotification(port, display, kIOGeneralInterest, { _, _, _, _ in
+            MainActor.assumeIsolated { LevelWatcher.shared?.brightnessChanged() }
+        }, nil, &interest)
+        NotchController.log("brim: watching brightness, now \(readBrightness().map { "\(Int(($0 * 100).rounded()))%" } ?? "unknown") (\(added))")
+        brightnessChanged()
+
+        // The screen fades out and in around sleep; that isn't someone changing it.
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { LevelWatcher.shared?.brightness.quiet(until: .distantFuture) }
+        }
+        center.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { LevelWatcher.shared?.brightness.quiet(until: .now.addingTimeInterval(3)) }
+        }
     }
 
-    private func checkBrightness() {
+    private static func number(_ entry: io_registry_entry_t, _ key: String) -> Double? {
+        (IORegistryEntryCreateCFProperty(entry, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? NSNumber)?.doubleValue
+    }
+
+    private func readBrightness() -> Double? {
+        guard let light = Self.number(display, "IOMFBBrightnessLevel"), let full = Self.number(display, "BLNitsCap") else { return nil }
+        return BrightnessCurve.slider(light: light, full: full)
+    }
+
+    private func brightnessChanged() {
         guard let b = readBrightness() else { return }
-        defer { lastBrightness = b }
-        // A brightness key moves it by a sixteenth; auto-brightness drifts by far less between reads.
-        guard let last = lastBrightness, abs(b - last) >= 0.03, model.levelBars else { return }
+        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        guard brightness.feed(b, idle: idle, at: .now), Date.now > model.quietLevelsUntil, model.levelBars else { return }
+        NotchController.log("brim: brightness \(Int((b * 100).rounded()))%")
         model.post(Peek(key: "level", symbol: b < 0.5 ? "sun.min.fill" : "sun.max.fill", text: "\(Int((b * 100).rounded()))%",
                         priority: .alert, duration: 1.6, level: b))
     }
 }
 
+/// Core Audio calls this on a thread of its own.
+private func outputLevelChanged(_ device: AudioObjectID, _ count: UInt32, _ addresses: UnsafePointer<AudioObjectPropertyAddress>,
+                                _ context: UnsafeMutableRawPointer?) -> OSStatus {
+    DispatchQueue.main.async { MainActor.assumeIsolated { LevelWatcher.shared?.volumeChanged(on: device) } }
+    return noErr
+}
+
 // MARK: - Lyrics, AirDrop and updates
 
 extension BrimModel {
-    /// Fetches timed lyrics once per song from LRCLIB.
+    /// Fetches timed lyrics once per song from LRCLIB: the exact song first, then a search by title.
+    /// If the network failed, the same song is tried again a minute later at the earliest.
     func loadLyrics(for track: Track?) {
         guard showLyrics, let track else { return }
-        guard track.songKey != lyricsKey else { return }
-        lyricsKey = track.songKey
-        lyrics = nil
-        guard let url = LyricsSource.requestURL(for: track) else { return }
         let key = track.songKey
+        guard lyricsGate.shouldFetch(key, at: .now) else { return }
+        lyrics = nil
+        guard let exact = LyricsSource.requestURL(for: track) else { return }
         Task {
-            var request = URLRequest(url: url, timeoutInterval: 10)
-            request.setValue("Brim (https://github.com/monsefknk/Brim)", forHTTPHeaderField: "User-Agent")
-            let data = try? await URLSession.shared.data(for: request).0
-            guard key == self.lyricsKey else { return }
-            self.lyrics = data.flatMap(LyricsSource.lyrics(fromResponse:))
-            NotchController.log("brim: lyrics for \(key): \(self.lyrics.map { "\($0.lines.count) lines" } ?? "none")")
+            var found: Lyrics?
+            do {
+                found = LyricsSource.lyrics(fromResponse: try await Self.askLyrics(exact))
+                if found == nil, let search = LyricsSource.searchURL(for: track) {
+                    found = LyricsSource.lyrics(fromSearchResponse: try await Self.askLyrics(search), for: track)
+                }
+            } catch {
+                self.lyricsGate.failed(key, at: .now)
+            }
+            guard key == self.lyricsGate.key else { return }
+            self.lyrics = found
+            NotchController.log("brim: lyrics for \(key): \(found.map { "\($0.lines.count) lines" } ?? "none")")
         }
+    }
+
+    /// Throws when LRCLIB couldn't answer; "not found" is an answer.
+    private static func askLyrics(_ url: URL) async throws -> Data {
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        request.setValue("Brim (https://github.com/monsefknk/Brim)", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 429 || status >= 500 { throw URLError(.badServerResponse) }
+        return data
     }
 
     /// Sends files with AirDrop. Brim stays in the background, so it comes forward first or the
@@ -206,28 +250,34 @@ extension BrimModel {
     /// Asks GitHub for the newest release. Quietly on a schedule; with a message when asked.
     func checkForUpdates(manual: Bool) {
         if manual { updateStatus = "Checking…" }
-        defaults.set(Date.now.timeIntervalSince1970, forKey: "lastUpdateCheck")
         Task {
             var request = URLRequest(url: Self.releasesURL, timeoutInterval: 15)
             request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            let answer = try? await URLSession.shared.data(for: request)
-            let release = answer.flatMap { Release.latest(fromResponse: $0.0) }
-            if let release, release.version > Self.appVersion {
+            guard let data = try? await URLSession.shared.data(for: request).0 else {
+                if manual { self.updateStatus = "Couldn't reach GitHub. Try again later." }
+                return
+            }
+            guard let release = Release.latest(fromResponse: data) else {
+                if manual { self.updateStatus = "GitHub didn't give a clear answer. Try again later." }
+                return
+            }
+            self.defaults?.set(Date.now.timeIntervalSince1970, forKey: "lastUpdateCheck")
+            if release.version > Self.appVersion {
                 self.update = release
                 self.updateStatus = nil
-                if self.defaults.string(forKey: "announcedUpdate") != release.version.description || manual {
-                    self.defaults.set(release.version.description, forKey: "announcedUpdate")
+                if manual || self.defaults?.string(forKey: "announcedUpdate") != release.version.description {
+                    self.defaults?.set(release.version.description, forKey: "announcedUpdate")
                     self.post(Peek(key: "update", symbol: "arrow.down.circle.fill", text: "Brim \(release.version) is out", priority: .info, duration: 5))
                 }
             } else if manual {
-                self.updateStatus = answer == nil ? "Couldn't reach GitHub. Try again later." : "You're up to date (\(Self.appVersion))."
+                self.updateStatus = "You're up to date (\(Self.appVersion))."
             }
         }
     }
 
     /// Checks at most once a day.
     func checkForUpdatesIfDue() {
-        let last = defaults.double(forKey: "lastUpdateCheck")
+        let last = defaults?.double(forKey: "lastUpdateCheck") ?? 0
         if Date.now.timeIntervalSince1970 - last > 20 * 3600 { checkForUpdates(manual: false) }
     }
 
@@ -235,16 +285,23 @@ extension BrimModel {
     /// once Brim has quit, and opens it again.
     func installUpdate() {
         guard let release = update else { return }
+        guard let zip = release.zipURL else { NSWorkspace.shared.open(release.pageURL); return }
         updateStatus = "Downloading \(release.version)…"
+        install(from: zip)
+    }
+
+    func install(from zip: URL) {
+        let current = Bundle.main.bundleURL
         Task {
             do {
-                let (file, _) = try await URLSession.shared.download(from: release.zipURL)
-                let newApp = try await Task.detached { try Updater.unpackAndVerify(zip: file) }.value
+                let (file, _) = try await URLSession.shared.download(from: zip)
+                let staged = try await Task.detached { try Updater.stage(zip: file, beside: current) }.value
                 updateStatus = "Restarting…"
-                try Updater.replace(current: Bundle.main.bundleURL, with: newApp)
+                try Updater.swapAfterQuit(current: current, with: staged)
                 NSApp.terminate(nil)
             } catch {
-                updateStatus = "Update failed: \(error.localizedDescription)"
+                updateStatus = "Update failed: \(error.localizedDescription)."
+                NotchController.log("brim: update failed: \(error.localizedDescription)")
             }
         }
     }
@@ -256,33 +313,61 @@ enum Updater {
         init(_ text: String) { errorDescription = text }
     }
 
-    /// Unzips into a fresh folder and returns the app inside, only if its signature is valid and
-    /// from the same team as the running copy.
-    static func unpackAndVerify(zip: URL) throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("brim-update-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    /// Unzips the download, checks it, and puts the new app next to the current one, under another
+    /// name. Everything that can go wrong goes wrong here, while Brim is still running and can say so.
+    static func stage(zip: URL, beside current: URL) throws -> URL {
+        let files = FileManager.default
+        let folder = current.deletingLastPathComponent()
+        guard files.isWritableFile(atPath: folder.path) else { throw Failure("Brim can't change the folder it's in") }
+        let dir = files.temporaryDirectory.appendingPathComponent("brim-update-\(UUID().uuidString)")
+        try files.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: dir); try? files.removeItem(at: zip) }
         guard run("/usr/bin/ditto", ["-x", "-k", zip.path, dir.path]).status == 0 else { throw Failure("couldn't unzip the download") }
         let app = dir.appendingPathComponent("Brim.app")
-        guard FileManager.default.fileExists(atPath: app.path) else { throw Failure("the download has no Brim.app") }
+        guard files.fileExists(atPath: app.path) else { throw Failure("the download has no Brim.app") }
+        try verify(app)
+        let staged = folder.appendingPathComponent(".Brim-update.app")
+        try? files.removeItem(at: staged)
+        do {
+            guard run("/usr/bin/ditto", [app.path, staged.path]).status == 0 else { throw Failure("couldn't copy the new version") }
+            try verify(staged)
+        } catch {
+            try? files.removeItem(at: staged)
+            throw error
+        }
+        return staged
+    }
+
+    /// The signature is whole, from the same team as the running copy, and it's Brim.
+    private static func verify(_ app: URL) throws {
         guard run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path]).status == 0 else { throw Failure("the download's signature isn't valid") }
         guard let mine = team(of: Bundle.main.bundleURL), let theirs = team(of: app), mine == theirs else {
             throw Failure("the download isn't signed by the same developer")
         }
         guard Bundle(url: app)?.bundleIdentifier == Bundle.main.bundleIdentifier else { throw Failure("the download is a different app") }
-        return app
     }
 
-    /// Hands the swap to a small shell script that waits for Brim to quit.
-    static func replace(current: URL, with new: URL) throws {
-        let script = """
-        while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
-        rm -rf "$2.old" && mv "$2" "$2.old" && /usr/bin/ditto "$3" "$2" && rm -rf "$2.old"
-        [ -d "$2" ] || mv "$2.old" "$2"
-        /usr/bin/open "$2"
-        """
+    /// Two renames, done by a small shell script once Brim has quit (it gives up after 30 seconds).
+    /// If the second one fails, the old version goes back in place. Either way Brim opens again.
+    static let swapScript = """
+    n=0
+    while kill -0 "$1" 2>/dev/null; do
+      n=$((n+1)); if [ $n -gt 150 ]; then rm -rf "$3"; exit 1; fi
+      sleep 0.2
+    done
+    old="$2.old"
+    rm -rf "$old"
+    if mv "$2" "$old"; then
+      if mv "$3" "$2"; then rm -rf "$old"; else mv "$old" "$2"; fi
+    fi
+    rm -rf "$3"
+    /usr/bin/open "$2"
+    """
+
+    static func swapAfterQuit(current: URL, with staged: URL) throws {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", script, "brim-update", String(ProcessInfo.processInfo.processIdentifier), current.path, new.path]
+        p.arguments = ["-c", swapScript, "brim-update", String(ProcessInfo.processInfo.processIdentifier), current.path, staged.path]
         try p.run()
     }
 
