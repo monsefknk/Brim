@@ -48,12 +48,13 @@ public struct FocusTimer: Equatable, Codable, Sendable {
     }
 
     /// Call regularly. If the phase has ended, moves to the next one (paused, so the user chooses
-    /// when to start it) and returns the phase that just finished.
-    public mutating func tick(at now: Date) -> Phase? {
+    /// when to start it) and returns the phase that just finished. With `startsBreaks`, a break
+    /// starts by itself; the session after it never does, as nobody may be back yet.
+    public mutating func tick(at now: Date, startsBreaks: Bool = false) -> Phase? {
         guard let end = endsAt, now >= end else { return nil }
         let finished = phase
         advancePhase()
-        endsAt = nil
+        endsAt = startsBreaks && finished == .focus ? now.addingTimeInterval(length) : nil
         return finished
     }
 

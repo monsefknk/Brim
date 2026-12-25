@@ -35,7 +35,7 @@ struct PlayerPane: View {
                     .font(.system(size: 9.5, weight: .semibold))
                     .textCase(.uppercase)
                     .kerning(0.6)
-                    .foregroundStyle(tint.opacity(0.9))
+                    .foregroundStyle(tint).brightness(0.2)
                     .labelStyle(SourceLabelStyle())
                     .padding(.bottom, 5)
                 Text(track.title)

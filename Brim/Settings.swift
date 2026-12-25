@@ -243,6 +243,7 @@ struct SettingsView: View {
             }
             Section {
                 LabeledContent("Open or close the notch") { Text("⌃ ⌥ B").monospaced().foregroundStyle(.secondary) }
+                LabeledContent("Once it's open") { Text("← → tabs, Space plays, Esc closes").foregroundStyle(.secondary) }
                 LabeledContent("Close it") { Text("Swipe up with two fingers").foregroundStyle(.secondary) }
             } header: {
                 Text("Shortcuts")
@@ -291,7 +292,7 @@ struct SettingsView: View {
         case .meeting where model.calendarAccess != .granted: "Needs your calendar: turn it on in General"
         case .airDrop, .download:
             if !model.animates(kind) { "Needs your Downloads folder: macOS asks the first time" }
-            else if kind == .airDrop { "Files you receive, and ones you send from the Shelf" }
+            else if kind == .airDrop { "Files you receive, and ones you send from the notch" }
             else { nil }
         default: nil
         }
@@ -353,6 +354,7 @@ struct SettingsView: View {
                     ForEach([15, 25, 45, 50], id: \.self) { Text("\($0) minutes").tag($0) }
                 }
                 LabeledContent("Breaks") { Text("5 minutes, 15 after every fourth session").foregroundStyle(.secondary) }
+                Toggle("Start breaks by themselves", isOn: $model.startsBreaks)
             } footer: {
                 Text("While a session runs, a thin line traces the notch's edge.").foregroundStyle(.secondary)
             }

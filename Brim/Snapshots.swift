@@ -34,6 +34,11 @@ enum Snapshots {
             m.timer = timer
         }
         let focusOpen = model { m in m.timer = timer; m.tab = .focus }
+        for spot in [DropSpot.shelf, .airDrop] {
+            save(scene(model { m in m.tab = .shelf; m.dropTargeted = true; m.dropSpot = spot }, e: 1, crop: 270), dir.appending(path: "open-drop-\(spot.rawValue).png"))
+        }
+        save(scene(model { m in m.tab = .shelf }, e: 1, crop: 270), dir.appending(path: "empty-shelf.png"))
+        save(scene(model { m in m.tab = .player }, e: 1, crop: 270), dir.appending(path: "empty-player.png"))
         let fewer = model { m in
             m.timer = timer; m.tab = .focus
             for t in [BrimModel.Tab.player, .next, .mirror, .notes] { m.setTab(t, shown: false) }

@@ -48,7 +48,8 @@ final class BrimModel {
                 if openToPlayer, tabs.shows(.player) { tab = .player }
                 shelf.prune()
                 advanceMoments()
-                refreshTrack(); sampleLoad()
+                refreshTrack()
+                if tab == .tools { sampleLoad() }
             } else {
                 // Whatever waited for the notch to close, once it has.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in MainActor.assumeIsolated { self?.advanceMoments() } }
@@ -57,7 +58,16 @@ final class BrimModel {
             tick()
         }
     }
-    var tab: Tab = .player { didSet { updateCamera() } }
+    var tab: Tab = .player {
+        didSet {
+            guard tab != oldValue else { return }
+            turnsForward = (Tab.allCases.firstIndex(of: tab) ?? 0) > (Tab.allCases.firstIndex(of: oldValue) ?? 0)
+            updateCamera()
+            if isOpen, tab == .tools { sampleLoad() }
+        }
+    }
+    /// Which way the last change of tabs went, so the new one comes in from that side.
+    @ObservationIgnored private(set) var turnsForward = true
     /// The tabs chosen in Settings.
     private(set) var tabs = TabChoice(all: Tab.allCases)
 
@@ -71,11 +81,22 @@ final class BrimModel {
     func go(to t: Tab) { if tabs.shows(t) { tab = t } }
     // Saved only when they actually change: tick() runs the timer's mutating check often.
     var timer = FocusTimer() { didSet { if timer != oldValue { save(); scheduleClock() } } }
-    var shelf = Shelf() { didSet { if shelf != oldValue { save() } } }
+    var shelf = Shelf() {
+        didSet {
+            guard shelf != oldValue else { return }
+            save()
+            discardCopies(before: oldValue.items.map(\.path), after: shelf.items.map(\.path))
+        }
+    }
     var notes = "" { didSet { defaults?.set(notes, forKey: "notes") } }
     var peek: Peek?
     var now = Date.now
+    /// Files are being dragged over the notch, and over which of its two spots.
     var dropTargeted = false
+    var dropSpot = DropSpot.shelf
+    /// A line about the last drop, shown on the Shelf for a while.
+    private(set) var shelfNote: String?
+    @ObservationIgnored private var shelfNoteEnd: DispatchWorkItem?
 
     // Settings
     var haptics = true { didSet { defaults?.set(haptics, forKey: "haptics") } }
@@ -86,6 +107,8 @@ final class BrimModel {
             if timer.phase == .focus && !timer.isRunning { timer.reset() }
         }
     }
+    /// A break begins as soon as a session is over.
+    var startsBreaks = false { didSet { defaults?.set(startsBreaks, forKey: "startsBreaks") } }
     var playerSource = PlayerSource.automatic {
         didSet { defaults?.set(playerSource.rawValue, forKey: "playerSource"); track = nil; playerHint = nil; refreshTrack() }
     }
@@ -146,7 +169,7 @@ final class BrimModel {
     var events: [AgendaEvent] = []
 
     private var queue = PeekQueue()
-    private var clock: Timer?
+    @ObservationIgnored private var clock: Timer?
     private var announced: [String: Set<Int>] = [:]
     private var lastEventLoad = Date.distantPast
     @ObservationIgnored private let store = EKEventStore()
@@ -183,6 +206,7 @@ final class BrimModel {
             animationsOff = [.headphones]           // chosen in 1.3
         }
         animationsOn = Set((defaults.stringArray(forKey: "animationsOn") ?? []).compactMap(MomentKind.init))
+        startsBreaks = defaults.bool(forKey: "startsBreaks")
         let hidden = defaults.stringArray(forKey: "hiddenTabs") ?? []
         tabs = TabChoice(all: Tab.allCases, hidden: Set(Tab.allCases.filter { hidden.contains($0.key) }))
         tab = tabs.nearest(to: .player)
@@ -190,7 +214,7 @@ final class BrimModel {
         if defaults.bool(forKey: "calendar"), EKEventStore.authorizationStatus(for: .event) == .fullAccess { calendarAccess = .granted }
     }
 
-    private var clockInterval: TimeInterval = 0
+    @ObservationIgnored private var clockInterval: TimeInterval = 0
     private var powerSource: CFRunLoopSource?
 
     func startClock() {
@@ -213,6 +237,14 @@ final class BrimModel {
                 MainActor.assumeIsolated { if self.isOpen || self.musicInNotch { self.refreshTrack() } }
             }
         }
+        // The clock below stands still while the Mac sleeps, and jumps when the time is set.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { self.tick() }
+        }
+        NotificationCenter.default.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { self.tick() }
+        }
+        discardOldCopies()
         checkPower()
         loadEvents()
         if musicInNotch { refreshTrack() }
@@ -221,10 +253,22 @@ final class BrimModel {
     }
 
     /// Ticks only as often as what's on screen needs: twice a second while the notch is open or a
-    /// message is about to expire, once a second for a running timer, every 5 s otherwise. The
-    /// tolerance lets macOS coalesce the wake-ups with other work.
+    /// message is about to expire, once a second for a timer beside the notch. With nothing on
+    /// screen it sleeps until something is due. The tolerance lets macOS coalesce the wake-ups.
     func scheduleClock() {
-        let interval: TimeInterval = isOpen || peek?.duration != nil ? 0.5 : timer.isRunning ? 1 : 5
+        let interval: TimeInterval = isOpen || peek?.duration != nil ? 0.5 : showsWhileClosed && timer.isRunning ? 1 : 0
+        if interval == 0 {
+            let next = Wake.next(after: .now, deadlines: [timer.endsAt, awake?.until, lastEventLoad.addingTimeInterval(300)],
+                                 events: events, soon: batteryWatch.isWaiting)
+            if let clock, clockInterval == 0, clock.isValid, abs(clock.fireDate.timeIntervalSince(next)) < 0.5 { return }
+            clockInterval = 0
+            clock?.invalidate()
+            let t = Timer(fire: next, interval: 0, repeats: false) { _ in MainActor.assumeIsolated { self.tick() } }
+            t.tolerance = min(1, max(0, next.timeIntervalSinceNow) * 0.1)
+            RunLoop.main.add(t, forMode: .common)
+            clock = t
+            return
+        }
         guard interval != clockInterval else { return }
         clockInterval = interval
         clock?.invalidate()
@@ -234,11 +278,15 @@ final class BrimModel {
         clock = t
     }
 
+    /// How often the clock has gone, for `Bench`.
+    @ObservationIgnored private(set) var ticks = 0
+
     func tick() {
+        ticks += 1
         let at = Date.now
         // `now` drives redraws; publish it only when something on screen depends on the time.
-        if isOpen || timer.isRunning { now = at }
-        if let finished = timer.tick(at: at) {
+        if isOpen || (timer.isRunning && showsWhileClosed) { now = at }
+        if let finished = timer.tick(at: at, startsBreaks: startsBreaks) {
             // The open Focus tab shows it already.
             if animates(.timer), !(isOpen && tab == .focus) {
                 show(.happening(Happening(.timer(finished: finished, next: timer.length), at: at)))
@@ -256,7 +304,7 @@ final class BrimModel {
         }
         if isOpen {
             let whole = Int(at.timeIntervalSinceReferenceDate)
-            if whole % 2 == 0 { sampleLoad() }
+            if whole % 2 == 0, tab == .tools { sampleLoad() }
             // Music and Spotify announce changes, so this is a safety net; a browser tab says nothing,
             // so YouTube Music is read every 2 s while the notch is open.
             if whole % (playerSource == .youtubeMusic ? 2 : 15) == 0 { refreshTrack() }
@@ -406,7 +454,31 @@ final class BrimModel {
         let new = shelf.add(urls)
         go(to: .shelf)
         Haptics.tap(self, .generic)
+        if new == 0 { note(urls.count == 1 ? "That file is already here" : "Those files are already here") }
         post(Peek(key: "shelf", symbol: "tray.and.arrow.down.fill", text: new == 0 ? "Already here" : "+\(new) · \(shelf.items.count) on shelf", duration: 2.5))
+    }
+
+    /// Files let go over the open notch.
+    func drop(_ urls: [URL], on spot: DropSpot) {
+        guard !urls.isEmpty else { return }
+        switch spot {
+        case .shelf: addToShelf(urls)
+        case .airDrop:
+            NotchController.log("brim: dropped on AirDrop, files: \(urls.count)")
+            if !airDrop(urls.map(\.path)) {
+                addToShelf(urls)
+                note("AirDrop isn't available, so it's on the Shelf")
+            }
+        }
+    }
+
+    func note(_ text: String?) {
+        shelfNote = text
+        shelfNoteEnd?.cancel()
+        guard text != nil else { return }
+        let end = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.shelfNote = nil } }
+        shelfNoteEnd = end
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: end)
     }
 
     // MARK: Calendar
@@ -433,6 +505,7 @@ final class BrimModel {
                         joinURL: MeetingLink.find(in: e.url?.absoluteString, e.location, e.notes),
                         colorHex: e.calendar.map { Self.hex($0.color) })
         }
+        scheduleClock()         // the next reminder may be sooner now
     }
 
     private func remindMeetings(at date: Date) {
@@ -476,7 +549,10 @@ final class BrimModel {
               }),
               let desc = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
               let reading = BatteryReading(description: desc) else { return }
-        defer { if battery != reading { battery = reading } }
+        defer {
+            if battery != reading { battery = reading }
+            scheduleClock()         // a charge that just stopped is looked at again soon
+        }
         if let last = battery, last.pluggedIn != reading.pluggedIn {
             quietLevelsUntil = .now.addingTimeInterval(2)
         }

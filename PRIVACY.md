@@ -1,6 +1,6 @@
 # Privacy
 
-*Last changed: 22 December 2026, for Brim 1.4.*
+*Last changed: 24 December 2026, for Brim 1.5.*
 
 Brim has no account, no ads, no analytics and no server of its own. Its author never receives anything
 about you or your Mac.
@@ -10,6 +10,7 @@ about you or your Mac.
 | What | Why | Kept? |
 |---|---|---|
 | Notes, the list of files on the Shelf, picked colours, the timer, settings | So they're there next time | In Brim's preferences on your Mac, until you remove them |
+| Copies of pictures you drop from Photos or a web page, which arrive without a file of their own | So they can wait on the Shelf | In `~/Library/Application Support/Brim`, until they leave the Shelf and go to the Trash (or, if only sent with AirDrop, until Brim next starts) |
 | Calendar events (only if you allow it) | Next up and meeting reminders | No |
 | Camera picture (only if you allow it, while Mirror is open) | The mirror | No, never recorded |
 | What Music, Spotify or YouTube Music is playing (only if you allow it) | The player | No |
@@ -40,7 +41,7 @@ meeting links open in your browser.
 Quit Brim, delete the app, then run this in Terminal:
 
 ```bash
-defaults delete dev.portfolio.brim
+defaults delete dev.portfolio.brim; rm -rf ~/Library/"Application Support"/Brim
 ```
 
 Permissions can be taken back in System Settings › Privacy & Security.

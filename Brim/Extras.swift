@@ -268,19 +268,22 @@ extension BrimModel {
 
     /// Sends files with AirDrop. Brim stays in the background, so it comes forward first or the
     /// AirDrop window can open behind other apps.
-    func airDrop(_ paths: [String]) {
-        guard !paths.isEmpty, let service = NSSharingService(named: .sendViaAirDrop) else { return }
+    /// Returns false when this Mac can't send them.
+    @discardableResult
+    func airDrop(_ paths: [String]) -> Bool {
+        guard !paths.isEmpty, let service = NSSharingService(named: .sendViaAirDrop) else { return false }
         let urls = paths.map { URL(fileURLWithPath: $0) }
-        NSApp.activate(ignoringOtherApps: true)
         if service.canPerform(withItems: urls) {
+            NSApp.activate(ignoringOtherApps: true)
             // The service only keeps a weak hold on this.
             let sender = AirDropSender { [weak self] in self?.airDropped(urls) }
             airDropSender = sender
             service.delegate = sender
             service.perform(withItems: urls)
-        } else {
-            post(Peek(key: "airdrop", symbol: "exclamationmark.circle", text: "AirDrop is off", duration: 3))
+            return true
         }
+        post(Peek(key: "airdrop", symbol: "exclamationmark.circle", text: "AirDrop is off", duration: 3))
+        return false
     }
 
     private func airDropped(_ urls: [URL]) {
@@ -508,11 +511,7 @@ struct WelcomeView: View {
         }
         .frame(width: 560, height: 460)
         .background(
-            ZStack {
-                Color(red: 0.07, green: 0.06, blue: 0.11)
-                RadialGradient(colors: [Palette.accent.opacity(0.22), .clear], center: .top, startRadius: 0, endRadius: 360)
-            }
-            .ignoresSafeArea()
+            Color(white: 0.075).ignoresSafeArea()
         )
         .environment(\.colorScheme, .dark)
         .tint(Palette.accent)
@@ -521,10 +520,8 @@ struct WelcomeView: View {
     private var hello: some View {
         VStack(spacing: 14) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 112, height: 112)
-                .shadow(color: Palette.accent.opacity(0.4), radius: 24)
             Text("Welcome to Brim").font(.system(size: 30, weight: .bold))
-            Text("Your MacBook's notch, put to work.").font(.title3).foregroundStyle(
-                LinearGradient(colors: [Palette.accent, Palette.peach], startPoint: .leading, endPoint: .trailing))
+            Text("Your MacBook's notch, put to work.").font(.title3)
             Text("Move the pointer up to the notch and it opens. Move away and it closes.\nOr press ⌃ ⌥ B from anywhere.")
                 .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.top, 6)
         }
@@ -537,10 +534,10 @@ struct WelcomeView: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 12) {
                 TourItem(symbol: "music.note", title: "Music", text: "Apple Music, Spotify or YouTube Music, with lyrics.")
                 TourItem(symbol: "timer", title: "Focus", text: "Pomodoro sessions traced along the notch.")
-                TourItem(symbol: "tray", title: "Shelf", text: "Drop files on the notch; AirDrop them on.")
+                TourItem(symbol: "tray", title: "Shelf", text: "Drag files to the notch to keep them or AirDrop them.")
                 TourItem(symbol: "calendar", title: "Next up", text: "Your meetings, with a Join button.")
                 TourItem(symbol: "note.text", title: "Notes", text: "A scratchpad that saves as you type.")
-                TourItem(symbol: "slider.horizontal.3", title: "Pop-ups", text: "Volume, brightness and AirPods, slim.")
+                TourItem(symbol: "sparkles", title: "Animations", text: "AirPods, the charger and more drop out of the notch.")
             }
             Text("Settings and Quit live in the menu bar icon.").font(.callout).foregroundStyle(.secondary)
         }

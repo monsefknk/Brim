@@ -994,3 +994,140 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(c.nearest(to: "focus") == "shelf" && c.nearest(to: "notes") == "shelf" && c.nearest(to: "music") == "music")
     }
 }
+
+@Suite struct WakeTests {
+    private let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    private func meeting(in minutes: Double) -> AgendaEvent {
+        let start = now.addingTimeInterval(minutes * 60)
+        return AgendaEvent(id: "m", title: "Standup", start: start, end: start.addingTimeInterval(1800))
+    }
+
+    @Test func withNothingPlannedItSleepsAMinute() {
+        #expect(Wake.next(after: now, deadlines: [nil, nil]) == now.addingTimeInterval(60))
+        #expect(Wake.next(after: now, deadlines: [], soon: true) == now.addingTimeInterval(5))
+    }
+
+    @Test func theTimerEndsOnTime() {
+        let end = now.addingTimeInterval(12.5)
+        #expect(Wake.next(after: now, deadlines: [now.addingTimeInterval(40), end, nil]) == end)
+        #expect(Wake.next(after: now, deadlines: [now.addingTimeInterval(1500)]) == now.addingTimeInterval(60))
+    }
+
+    @Test func everyReminderIsOnTime() {
+        // 5 minutes 20 seconds before, the next mark is the one at five minutes.
+        let soon = Wake.next(after: now, deadlines: [], events: [meeting(in: 5 + 20.0 / 60)])
+        #expect(abs(soon.timeIntervalSince(now) - 20) < 0.001)
+        // Right on a mark, that mark is being announced now: the next one counts.
+        #expect(Wake.next(after: now, deadlines: [], events: [meeting(in: 5)]) == now.addingTimeInterval(60))
+        let start = Wake.next(after: now, deadlines: [], events: [meeting(in: 0.5)])
+        #expect(abs(start.timeIntervalSince(now) - 30) < 0.001)
+    }
+
+    @Test func somethingLateNeverSpins() {
+        let late = Wake.next(after: now, deadlines: [now.addingTimeInterval(-100)])
+        #expect(late > now && late < now.addingTimeInterval(1))
+    }
+
+    /// A whole focus session with a meeting in it, waking only when told to.
+    @Test func aSessionNeedsFewWakeUps() {
+        var timer = FocusTimer()
+        timer.start(at: now)
+        let events = [meeting(in: 12)]
+        var at = now, wakes = 0, announced: Set<Int> = [], finished: Date?
+        while finished == nil, wakes < 200 {
+            at = Wake.next(after: at, deadlines: [timer.endsAt], events: events)
+            wakes += 1
+            if let mark = Agenda.dueMark(for: events[0], at: at, announced: announced) { announced.insert(mark) }
+            if timer.tick(at: at) != nil { finished = at }
+        }
+        #expect(finished == now.addingTimeInterval(25 * 60))
+        #expect(announced == [10, 5, 1, 0])
+        #expect(wakes < 35)
+    }
+}
+
+@Suite struct DropSpotTests {
+    @Test func theMiddleIsTheShelf() {
+        #expect(DropSpot.at(300, in: 0...600) == .shelf)         // under the notch
+        #expect(DropSpot.at(-20, in: 0...600) == .shelf)
+        #expect(DropSpot.at(380, in: 0...600) == .airDrop)
+        #expect(DropSpot.at(700, in: 100...700) == .airDrop)
+        #expect(DropSpot.at(400, in: 100...700) == .shelf)
+    }
+}
+
+@Suite struct NotchKeyTests {
+    @Test func arrowsAndNumbersChangeTabs() {
+        #expect(NotchKey.action(code: 123, typing: false, modified: false) == .previousTab)
+        #expect(NotchKey.action(code: 124, typing: false, modified: false) == .nextTab)
+        #expect(NotchKey.action(code: 18, typing: false, modified: false) == .tab(0))
+        #expect(NotchKey.action(code: 26, typing: false, modified: false) == .tab(6))
+        #expect(NotchKey.action(code: 49, typing: false, modified: false) == .playPause)
+    }
+
+    @Test func aNoteKeepsItsKeys() {
+        for code: UInt16 in [123, 124, 18, 49] { #expect(NotchKey.action(code: code, typing: true, modified: false) == nil) }
+        #expect(NotchKey.action(code: 53, typing: true, modified: false) == .close)
+    }
+
+    @Test func otherShortcutsPassThrough() {
+        #expect(NotchKey.action(code: 53, typing: false, modified: true) == nil)
+        #expect(NotchKey.action(code: 0, typing: false, modified: false) == nil)
+    }
+}
+
+@Suite struct OwnCopiesTests {
+    private let root = "/Users/me/Library/Application Support/Brim/Dropped"
+
+    @Test func onlyItsOwnFoldersCanGo() {
+        let found = OwnCopies.folder(of: "\(root)/A1/Beach.heic", root: root)
+        #expect(found == "\(root)/A1")
+        let inside: [String] = ["", "/", "/loose.txt", "/../Beach.heic", "/A1/", "/A1/..", "/A1/deep/file", "x/A1/file"]
+        let elsewhere: [String] = ["/Users/me/Desktop/Beach.heic", "/", ""]
+        for path in inside.map({ "\(root)\($0)" }) + elsewhere {
+            let folder = OwnCopies.folder(of: path, root: root)
+            #expect(folder == nil)
+        }
+        #expect(OwnCopies.folder(of: "/A1/file", root: "") == nil)
+        #expect(OwnCopies.folder(of: "/A1/file", root: "/") == nil)
+    }
+
+    @Test func aFolderStaysWhileAnyOfItsFilesDoes() {
+        let one = "\(root)/A/1.jpg", two = "\(root)/A/2.jpg", other = "\(root)/B/3.jpg", mine = "/Users/me/Desktop/4.jpg"
+        let afterOne = OwnCopies.unneeded(before: [one, two, other, mine], after: [two], root: root)
+        #expect(afterOne == ["\(root)/B"])
+        let afterAll = OwnCopies.unneeded(before: [one, two, mine], after: [], root: root)
+        #expect(afterAll == ["\(root)/A"])
+        let notOurs = OwnCopies.unneeded(before: [mine], after: [], root: root)
+        #expect(notOurs.isEmpty)
+    }
+}
+
+@Suite struct BreakTests {
+    private let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    @Test func aBreakCanStartByItself() {
+        var t = FocusTimer()
+        t.start(at: now)
+        let end = now.addingTimeInterval(25 * 60)
+        let finished = t.tick(at: end, startsBreaks: true)
+        #expect(finished == .focus && t.phase == .shortBreak && t.isRunning)
+        #expect(t.remaining(at: end) == 5 * 60)
+        // The next session waits.
+        let over = t.tick(at: end.addingTimeInterval(5 * 60), startsBreaks: true)
+        #expect(over == .shortBreak && t.phase == .focus && t.isIdle)
+    }
+
+    @Test func otherwiseItWaits() {
+        var t = FocusTimer()
+        t.start(at: now)
+        // The Mac slept through the end: a break that starts by itself is still a whole one.
+        var slept = t
+        let late = now.addingTimeInterval(3 * 3600)
+        _ = slept.tick(at: late, startsBreaks: true)
+        #expect(slept.remaining(at: late) == 5 * 60)
+        _ = t.tick(at: late)
+        #expect(!t.isRunning && t.phase == .shortBreak)
+    }
+}

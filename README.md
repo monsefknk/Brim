@@ -87,8 +87,13 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
   them on, because macOS then asks whether Brim may see your Downloads folder.
 
   <img src="screenshots/animations.gif" width="840" alt="Eight animations: a bell swings, a calendar flips to the meeting's time, a drive slides in, an AirDropped photo lands, a battery runs low, another fills up, a padlock opens, and a download drops into a tray">
-- **AirDrop from the Shelf**: one button sends everything on it; right-click a file to send just that.
-  Files let go over the closed notch, before it has opened, land on the Shelf too.
+- **Two spots for dragged files**: drag files to the notch and it opens with **Shelf** (keep them) and
+  **AirDrop** (choose who gets them, right away). Files come in at the middle, so the middle belongs to
+  the Shelf and AirDrop takes a clear move to the right. Files let go before the notch has opened land on
+  the Shelf. Pictures from Photos or a web page work too: Brim keeps a copy, which goes to the Trash
+  when you take it off the Shelf. From there one button sends everything; right-click a file to send just that.
+
+  <img src="screenshots/drop-spots.png" width="700" alt="Dragging a file to the notch: a Shelf spot, and an AirDrop spot lit up on the right">
 - **Welcome**: a short tour on first launch, with the permissions explained before macOS asks.
   It's under Settings › About later.
 
@@ -97,20 +102,21 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
   pop-up and in Settings › About. It installs the new version only if it's signed by the same
   developer as the copy you're running, then restarts itself. The new copy is checked in place before
   the old one goes, and the old one comes back if the swap fails. The daily check can be switched off.
-- **A calm layout**: icon tabs (names on hover), the player on its own with nothing beside it, and a
-  side column on the other tabs that holds only the week, what's playing and what's next.
+- **A calm layout**: icon tabs, with the chosen one's name beside its icon. Music, Shelf, Notes and Mirror
+  have the whole width to themselves. Tabs glide in from the side they're on, and nothing is ever drawn
+  outside the notch while it opens. With Reduce Motion on, they fade instead.
 - **Focus timer**: 25-minute sessions, short breaks, and a long break after every fourth session. The
   remaining time and a progress line along the edge show *beside the notch*. It keeps counting across
-  relaunches.
-- **Shelf**: drop files on the notch to park them, then drag them out into any app. The right-click
+  relaunches. Breaks can start by themselves; the next session always waits for you.
+- **Shelf**: files parked on the notch, with previews, to drag out into any app. The right-click
   menu has Open, Show in Finder, AirDrop, Copy Path and Remove. Files that no longer exist are
   forgotten; files on a disk that's only disconnected stay.
 - **Next up** (optional, asks for Calendar access): what's on now and next, with a **Join** button when
   the event has a Zoom, Meet, Teams, Webex or FaceTime link. A reminder peeks out *beside the notch* 10,
   5 and 1 minutes before.
-- **Notes**: a scratchpad in the notch, saved as you type.
-- **Glance column**: beside every tab but the player, on the right. It has this week with today marked,
-  what's playing as one line (tap it for the player), and your next meeting. Brim asks a player over
+- **Notes**: a scratchpad in the notch, saved as you type. Long notes scroll, and Clear can be undone.
+- **Glance column**: beside Focus, Next up and Tools. It has this week with today marked and one line
+  below it: a meeting that starts within 15 minutes, or else what's playing. Click it to go there. Brim asks a player over
   AppleScript only if it's already running, so it never launches one, and macOS asks once for permission.
 - **Tools**: live **CPU and memory** bars (from Mach host statistics, no permission needed), and Keep Awake for 30 min, 1 h, 2 h or until you turn it off, using a public power assertion.
   **Pick Colour** uses the system loupe and copies the hex code, and keeps the last six picks; click one
@@ -122,7 +128,9 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
 - **Gestures and feel**: hover to open, with a trackpad tick. Two-finger swipe **up** closes it, and it
   stays closed while your pointer rests there. Swipe **down** on the notch opens it at once, and
   **left** or **right** turns to the next or previous tab.
-- **⌃⌥B** opens or closes it from the keyboard. Carbon hot keys need no Accessibility permission.
+- **⌃⌥B** opens or closes it from the keyboard. Then **←** and **→** change tabs, **1** to **7** pick one,
+  **Space** plays or pauses (or starts the timer, on Focus) and **Esc** closes. Closing gives the
+  keyboard back to the app you were in. Carbon hot keys need no Accessibility permission.
 - **Settings window**: the menu bar icon has just two items, **Settings…** (⌘,) and **Quit Brim**.
   Settings has General (login, trackpad feedback, colour, what shows beside the notch, calendar, shortcuts,
   shelf), Tabs (which of the seven the notch shows; swiping skips the others), Animations (a switch and a Play button for each), Music (source, and the artwork style with a
@@ -181,7 +189,7 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
 - **Peeks** start their clock only when shown. A message hidden behind "Focus done" still gets its full
   three seconds afterwards.
 
-All of this logic is in `BrimKit`, as pure value types with injected time. **100 tests**:
+All of this logic is in `BrimKit`, as pure value types with injected time. **113 tests**:
 
 ```bash
 cd BrimKit && swift test
@@ -200,15 +208,22 @@ after launch:
 | Memory | 34 MB | 24 MB | 22 MB |
 
 Memory grows with use, as covers and the camera are loaded: about 60 MB after half an hour in 1.1.
+In 1.5 the notes no longer add to it each time they're shown (`BRIM_BENCH=soak` opens the notch 96 times and
+logs the memory as it goes).
 
 What changed:
 - **No global mouse watching while closed.** A small window over the notch notices the pointer or a
   file drag arriving. Only then does Brim follow the mouse, until it closes again.
-- **An adaptive clock.** Brim ticks every 0.5 s while open or fading a message, every 1 s for a
-  running timer, and every 5 s otherwise. Timer tolerance lets macOS batch the wake-ups.
+- **A clock that sleeps.** Brim ticks every 0.5 s while open. Closed, with nothing on screen, it works out
+  when something is next due (the timer's end, a reminder) and sleeps until then, a minute at most. A
+  test runs a whole focus session with a meeting in it on fewer than 35 wake-ups.
+- **Previews made elsewhere.** The Shelf asks Quick Look for its pictures in the background and keeps
+  them. Looking icons up while drawing used to hold the notch up for 90 ms.
 - **Events instead of polling.** Battery changes come from an IOKit run-loop source and track changes
   from Music and Spotify notifications, volume from Core Audio, and brightness from the display's
-  registry entry. CPU and memory are sampled only while the notch is open.
+  registry entry. CPU and memory are sampled only while Tools is on screen.
+- **Measured, not guessed.** `BRIM_BENCH=1` runs the notch through everything and logs processor time,
+  wake-ups and late frames for each part.
 - **No redundant redraws or writes.** Observable values are set only when they change, the timer is
   saved only when its state changes, and window-server calls happen only on a real change.
 
