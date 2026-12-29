@@ -11,11 +11,13 @@ import SwiftUI
 @MainActor @Observable
 final class BrimModel {
     enum Tab: String, CaseIterable {
-        case player = "Music", focus = "Focus", shelf = "Shelf", next = "Next up", notes = "Notes", mirror = "Mirror", tools = "Tools"
+        case home = "Home", player = "Music", focus = "Focus", shelf = "Shelf", next = "Next up", notes = "Notes", clipboard = "Clipboard", mirror = "Mirror", tools = "Tools"
         /// What's saved, whatever the tab is called on screen.
         var key: String { String(describing: self) }
         var purpose: String {
             switch self {
+            case .home: "Music, your day, volume and your apps"
+            case .clipboard: "What you copied lately"
             case .player: "What's playing, with its cover and lyrics"
             case .focus: "The timer for sessions and breaks"
             case .shelf: "Files you drop on the notch"
@@ -27,6 +29,8 @@ final class BrimModel {
         }
         var symbol: String {
             switch self {
+            case .home: "house"
+            case .clipboard: "clipboard"
             case .player: "music.note"
             case .focus: "timer"
             case .shelf: "tray"
@@ -45,7 +49,8 @@ final class BrimModel {
             guard isOpen != oldValue else { return }
             updateCamera()
             if isOpen {
-                if openToPlayer, tabs.shows(.player) { tab = .player }
+                if openToHome, tabs.shows(.home) { tab = .home }
+                volume = LevelWatcher.shared?.level ?? volume
                 shelf.prune()
                 advanceMoments()
                 refreshTrack()
@@ -75,6 +80,7 @@ final class BrimModel {
         tabs.set(t, shown: shown)
         defaults?.set(tabs.hidden.map(\.key).sorted(), forKey: "hiddenTabs")
         tab = tabs.nearest(to: tab)
+        watchClipboard()
     }
 
     /// Goes to a tab, unless it's hidden.
@@ -113,7 +119,38 @@ final class BrimModel {
         didSet { defaults?.set(playerSource.rawValue, forKey: "playerSource"); track = nil; playerHint = nil; refreshTrack() }
     }
     var artworkStyle = ArtworkStyle.vinyl { didSet { defaults?.set(artworkStyle.rawValue, forKey: "artworkStyle") } }
-    var openToPlayer = true { didSet { defaults?.set(openToPlayer, forKey: "openToPlayer") } }
+    var openToHome = true { didSet { defaults?.set(openToHome, forKey: "openToHome") } }
+    var homeApps = HomeApps() { didSet { defaults?.set(homeApps.paths, forKey: "homeApps") } }
+    /// The sound output's volume, where it has one that can be set.
+    var volume: Double?
+    /// Off until switched on: a history of the clipboard is a lot to keep without asking.
+    var keepsClipboard = false {
+        didSet {
+            guard keepsClipboard != oldValue else { return }
+            defaults?.set(keepsClipboard, forKey: "keepsClipboard")
+            watchClipboard()
+        }
+    }
+    /// Only while it's switched on and its tab is in the notch.
+    func watchClipboard() {
+        let wanted = keepsClipboard && tabs.shows(.clipboard)
+        if !wanted {
+            clipClock?.invalidate()
+            clipClock = nil
+            clips.clear()
+        }
+        guard wanted, clipClock == nil, defaults != nil else { return }
+        // From now on: what was copied before isn't taken. macOS has no notification for this, only a number to look at.
+        clipCount = NSPasteboard.general.changeCount
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.readClipboard(.general) } }
+        t.tolerance = 0.5
+        RunLoop.main.add(t, forMode: .common)
+        clipClock = t
+    }
+    var clips = ClipHistory()
+    var clipboardBlocked = false
+    @ObservationIgnored var clipCount = 0
+    @ObservationIgnored private var clipClock: Timer?
     /// A tiny cover and level meter beside the closed notch while music plays.
     var musicInNotch = true { didSet { defaults?.set(musicInNotch, forKey: "musicInNotch"); if musicInNotch { refreshTrack() }; tick() } }
     /// Off: nothing shows on screen until the pointer reaches the notch. On: what's playing, the
@@ -190,7 +227,9 @@ final class BrimModel {
         if let s = defaults.string(forKey: "playerSource").flatMap(PlayerSource.init) { playerSource = s }
         if let a = defaults.string(forKey: "artworkStyle").flatMap(ArtworkStyle.init) { artworkStyle = a }
         if defaults.object(forKey: "musicInNotch") != nil { musicInNotch = defaults.bool(forKey: "musicInNotch") }
-        if defaults.object(forKey: "openToPlayer") != nil { openToPlayer = defaults.bool(forKey: "openToPlayer") }
+        if let old = defaults.object(forKey: "openToHome") ?? defaults.object(forKey: "openToPlayer") { openToHome = old as? Bool ?? true }
+        homeApps = defaults.stringArray(forKey: "homeApps").map { HomeApps($0) } ?? Self.dockApps()
+        keepsClipboard = defaults.bool(forKey: "keepsClipboard")
         showsWhileClosed = defaults.bool(forKey: "showsWhileClosed")
         accent = Accent(saved: defaults.string(forKey: "accent"))
         Theme.shared.use(accent)
@@ -209,7 +248,7 @@ final class BrimModel {
         startsBreaks = defaults.bool(forKey: "startsBreaks")
         let hidden = defaults.stringArray(forKey: "hiddenTabs") ?? []
         tabs = TabChoice(all: Tab.allCases, hidden: Set(Tab.allCases.filter { hidden.contains($0.key) }))
-        tab = tabs.nearest(to: .player)
+        tab = tabs.nearest(to: .home)
         shelf.prune()
         if defaults.bool(forKey: "calendar"), EKEventStore.authorizationStatus(for: .event) == .fullAccess { calendarAccess = .granted }
     }
@@ -244,6 +283,10 @@ final class BrimModel {
         NotificationCenter.default.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { self.tick() }
         }
+        // macOS remembers where the app was when it was added to the login items. Said again from
+        // Applications, it can't point at a copy that has gone since.
+        if defaults != nil, opensAtLogin, Bundle.main.bundlePath.hasPrefix("/Applications/") { try? SMAppService.mainApp.register() }
+        watchClipboard()
         discardOldCopies()
         checkPower()
         loadEvents()

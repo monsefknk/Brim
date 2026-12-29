@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "drops": rehearseDrops()
             case "notes": rehearseNotes()
             case "tabs": rehearseTabs()
+            case "home": rehearseHome()
             case "closed": rehearseClosed()
             default: stress()
             }
@@ -244,6 +245,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Debug only: the clipboard history, on a pasteboard of its own, and the volume, set to what it is already.
+    private func rehearseHome() {
+        func say(_ what: String, _ ok: Bool) { NotchController.log("home: \(what): \(ok ? "ok" : "WRONG")") }
+        let board = NSPasteboard.withUniqueName()
+        func put(_ text: String, _ types: [NSPasteboard.PasteboardType] = []) {
+            board.clearContents()
+            board.setString(text, forType: .string)
+            types.forEach { board.setString("", forType: $0) }
+            model.readClipboard(board)
+        }
+        model.keepsClipboard = true
+        model.clips.clear()
+        put("first"); put("second"); put("secret", [.init("org.nspasteboard.ConcealedType")]); put("first")
+        say("keeps copies, not passwords", model.clips.texts == ["first", "second"])
+        board.releaseGlobally()
+        model.setTab(.clipboard, shown: false)
+        say("hiding the tab forgets them", model.clips.texts.isEmpty)
+        model.setTab(.clipboard, shown: true)
+        if let level = levels?.level, level > 0 {
+            levels?.setVolume(level)
+            say("volume stays where it's put", abs((levels?.level ?? -1) - level) < 0.02)
+        } else {
+            NotchController.log("home: volume: this output has none to set, or is muted")
+        }
+        let dock = BrimModel.dockApps()
+        NotchController.log("home: \(dock.paths.count) apps from the Dock")
+        notch?.openForRehearsal()
+        say("opens on Home", model.tab == .home && model.volume == levels?.level)
+        exit(0)
+    }
+
     /// Debug only: after every change of tab, only the chosen one's icon and name may be bright.
     private func rehearseTabs() {
         guard let notch, let host = notch.view else { return }
@@ -258,15 +290,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     model.tab = to; try? await Task.sleep(for: .seconds(0.65))
                     guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { continue }
                     host.cacheDisplay(in: host.bounds, to: rep)
-                    let scale = CGFloat(rep.pixelsWide) / host.bounds.width, y = Int(48 * scale)
+                    let scale = CGFloat(rep.pixelsWide) / host.bounds.width, y = Int((NotchGeometry.openSize.height + NotchGeometry.dockGap + NotchGeometry.dockHeight / 2) * scale)
                     var bright: [CGFloat] = []
-                    for x in stride(from: Int(62 * scale), to: Int(400 * scale), by: 1) {
+                    for x in stride(from: Int(62 * scale), to: Int(630 * scale), by: 1) {
                         let lit = (y - Int(7 * scale)...y + Int(7 * scale)).contains { (rep.colorAt(x: x, y: $0)?.brightnessComponent ?? 0) > 0.93 }
                         if lit { bright.append(CGFloat(x) / scale) }
                     }
                     let width = (bright.last ?? 0) - (bright.first ?? 0)
-                    if width > 90, wrong == 0 { try? rep.representation(using: .png, properties: [:])?.write(to: FileManager.default.temporaryDirectory.appending(path: "brim-tabs.png")) }
-                    if width > 90 || bright.isEmpty { wrong += 1; NotchController.log("tabs: \(from.key) to \(to.key): bright from \(Int(bright.first ?? 0)) to \(Int(bright.last ?? 0))") }
+                    if width > 100, wrong == 0 { try? rep.representation(using: .png, properties: [:])?.write(to: FileManager.default.temporaryDirectory.appending(path: "brim-tabs.png")) }
+                    if width > 100 || bright.isEmpty { wrong += 1; NotchController.log("tabs: \(from.key) to \(to.key): bright from \(Int(bright.first ?? 0)) to \(Int(bright.last ?? 0))") }
                 }
             }
             NotchController.log("tabs: \(wrong) of \(shown.count * (shown.count - 1)) changes left more than one lit")
@@ -522,7 +554,7 @@ final class NotchController {
         let p = NSEvent.mouseLocation
         if type == .leftMouseUp { dragChangeCount = NSPasteboard(name: .drag).changeCount }
         // Most mouse movement happens far from the notch: leave at once unless something is pending.
-        let far = p.y < geometry.open.minY - 40
+        let far = p.y < geometry.reach.minY - 40
         if far && !needsMouse {
             setIgnoresMouse(true)
             watchMouse(false)
@@ -614,6 +646,7 @@ final class NotchController {
     private func turnTab(by step: Int, scrolls: Bool = true) -> Bool {
         // A full shelf scrolls sideways itself (five files fit).
         if scrolls, model.tab == .shelf, model.shelf.items.count > 5 { return false }
+        if scrolls, model.tab == .clipboard, model.clips.texts.count > 4 { return false }
         guard let next = model.tabs.step(from: model.tab, by: step) else { return false }
         model.tab = next
         Haptics.tap(model, .alignment)

@@ -32,10 +32,8 @@ struct PlayerPane: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 Label(track.sourceLabel, systemImage: track.player.symbol)
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .textCase(.uppercase)
-                    .kerning(0.6)
-                    .foregroundStyle(tint).brightness(0.2)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.45))
                     .labelStyle(SourceLabelStyle())
                     .padding(.bottom, 5)
                 Text(track.title)
@@ -73,13 +71,6 @@ struct PlayerPane: View {
             .frame(maxHeight: .infinity)
         }
         .padding(.trailing, 6)
-        .background(alignment: .leading) {
-            // A faint wash of the cover's colour behind it.
-            RadialGradient(colors: [tint.opacity(0.18), .clear], center: .center, startRadius: 10, endRadius: 110)
-                .frame(width: 220, height: 220)
-                .offset(x: -48)
-                .allowsHitTesting(false)
-        }
         .animation(.easeInOut(duration: 0.6), value: model.artworkTint)
     }
 
@@ -235,7 +226,7 @@ struct CoverView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.1), lineWidth: 0.5))
-        .shadow(color: tint.opacity(isPlaying ? 0.55 : 0.2), radius: isPlaying ? 16 : 6)
+        .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
         .scaleEffect(isPlaying ? 1 : 0.9)
         .animation(.spring(response: 0.45, dampingFraction: 0.7), value: isPlaying)
         .accessibilityLabel("Album cover")
@@ -284,7 +275,7 @@ struct Scrubber: View {
             GeometryReader { g in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.14))
-                    Capsule().fill(LinearGradient(colors: [tint.opacity(0.8), .white], startPoint: .leading, endPoint: .trailing))
+                    Capsule().fill(.white.opacity(0.9))
                         .frame(width: max(4, g.size.width * fraction))
                 }
                 .frame(height: hovering || dragging != nil ? 6 : 4)
@@ -364,8 +355,7 @@ struct LyricLine: View {
             let line = lyrics.line(at: model.trackPosition(at: model.track?.isPlaying == true ? ctx.date : model.now)) ?? "♪"
             Text(line)
                 .font(.system(size: 12, weight: .medium))
-                .italic()
-                .foregroundStyle(tint).brightness(0.25)
+                .foregroundStyle(.white.opacity(0.75))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .contentTransition(.opacity)

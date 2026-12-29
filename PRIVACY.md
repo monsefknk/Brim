@@ -1,6 +1,6 @@
 # Privacy
 
-*Last changed: 24 December 2026, for Brim 1.5.*
+*Last changed: 29 December 2026, for Brim 1.6.*
 
 Brim has no account, no ads, no analytics and no server of its own. Its author never receives anything
 about you or your Mac.
@@ -15,6 +15,8 @@ about you or your Mac.
 | Camera picture (only if you allow it, while Mirror is open) | The mirror | No, never recorded |
 | What Music, Spotify or YouTube Music is playing (only if you allow it) | The player | No |
 | Addresses of open browser tabs (only if you choose YouTube Music as the source and allow it) | To find the YouTube Music tab. The others are passed over | No |
+| Up to 20 texts you copied (only if you switch on the clipboard history). What an app marks as private, as password managers do, is skipped; an app that doesn't mark it can't be told apart | To copy them again | No: only in memory, until Brim quits or you switch it off |
+| The list of apps in your Dock, and the ones you add | The row of apps on Home | Only the row, in Brim's preferences |
 | Screenshots and colours you take from Tools | They go to your clipboard. Brim doesn't look at the screenshots | Only the colours |
 | Names, sizes and origin marks of files in Downloads (only if you switch on AirDrop or Download finished) | Their animations. The files are never opened | No |
 | Names and battery levels of Bluetooth headphones, names and free space of drives, charging, when the Mac was locked | Their animations | No |

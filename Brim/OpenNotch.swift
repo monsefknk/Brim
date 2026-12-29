@@ -9,6 +9,7 @@ struct OpenNotch: View {
     var model: BrimModel
     /// Off in snapshots, where nothing may move.
     var live = true
+    var notchHeight: CGFloat = 32
     @Environment(\.accessibilityReduceMotion) private var calm
 
     /// The week and what's going on belong beside these; the others get the whole width.
@@ -16,15 +17,6 @@ struct OpenNotch: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                TabBar(model: model)
-                Spacer(minLength: 0)
-                if let a = model.awake {
-                    Image(systemName: "cup.and.saucer.fill").font(.caption).foregroundStyle(Palette.accent)
-                        .help(a.label(at: model.now)).accessibilityLabel(a.label(at: model.now))
-                }
-                if let b = model.battery { BatteryBadge(reading: b) }
-            }
             HStack(alignment: .top, spacing: 22) {
                 ZStack(alignment: .topLeading) {
                     if model.dropTargeted {
@@ -40,6 +32,18 @@ struct OpenNotch: View {
                 if hasColumn { GlanceColumn(model: model).frame(width: 150).transition(.opacity) }
             }
         }
+        // Beside the real notch, where nothing else fits.
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 10) {
+                if let a = model.awake {
+                    Image(systemName: "cup.and.saucer.fill").font(.caption).foregroundStyle(Palette.accent)
+                        .help(a.label(at: model.now)).accessibilityLabel(a.label(at: model.now))
+                }
+                if let b = model.battery { BatteryBadge(reading: b) }
+            }
+            .frame(height: notchHeight)
+            .offset(y: -notchHeight - 6)
+        }
         .animation(live ? .snappy(duration: 0.28) : nil, value: model.tab)
         .animation(live ? .snappy(duration: 0.2) : nil, value: model.dropTargeted)
     }
@@ -53,6 +57,8 @@ struct OpenNotch: View {
 
     @ViewBuilder private var pane: some View {
         switch model.tab {
+        case .home: HomePane(model: model, live: live)
+        case .clipboard: ClipboardPane(model: model, live: live)
         case .player: PlayerPane(model: model, animated: live)
         case .focus: FocusPane(model: model)
         case .shelf: ShelfPane(model: model, live: live)
@@ -83,6 +89,11 @@ struct TabBar: View {
                     }
             }
         }
+        .padding(5)
+        .frame(height: NotchGeometry.dockHeight)
+        .background(.black.opacity(0.9), in: .capsule)
+        .overlay(Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 0.5))
+        .animation(.snappy(duration: 0.28), value: model.tab)
         .onHover { if !$0 { hovered = nil } }
         .onChange(of: model.tab) { hovered = nil }
     }
@@ -106,7 +117,7 @@ private struct TabButton: View {
                 }
             }
             .padding(.horizontal, selected ? 10 : 6)
-            .frame(height: 24)
+            .frame(height: 26)
             .background {
                 if selected { Capsule().fill(.white.opacity(0.14)).matchedGeometryEffect(id: "pill", in: pill) }
             }
@@ -182,7 +193,7 @@ final class FilePictures {
     /// A full Shelf twice over; pictures of files that left it long ago aren't worth the memory.
     private let kept = {
         let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 24
+        cache.countLimit = 40
         return cache
     }()
 

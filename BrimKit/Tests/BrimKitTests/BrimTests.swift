@@ -36,8 +36,8 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
     }
 
     @Test func windowLeavesRoomForTheShadow() {
-        let w = mbp.window, o = mbp.open
-        #expect(o.size == NotchGeometry.openSize && w.midX == o.midX && w.maxY == o.maxY)
+        let w = mbp.window, o = mbp.reach
+        #expect(mbp.open.size == NotchGeometry.openSize && w.midX == o.midX && w.maxY == o.maxY)
         // The shadow fades over about twice its 14-point radius, 6 points lower.
         #expect(o.minX - w.minX >= 28 && w.maxX - o.maxX >= 28 && o.minY - w.minY >= 34)
         #expect(!mbp.isHot(CGPoint(x: o.minX - 10, y: 900), isOpen: true))    // clicks on the shadow pass through
@@ -1129,5 +1129,47 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(slept.remaining(at: late) == 5 * 60)
         _ = t.tick(at: late)
         #expect(!t.isRunning && t.phase == .shortBreak)
+    }
+}
+
+@Suite struct HomeTests {
+    @Test func theTabsBelowThePanelKeepItOpen() {
+        let g = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1470, height: 956), safeAreaTop: 32, leftArea: 645.5, rightArea: 645.5, menuBarHeight: 32)
+        let gap = CGPoint(x: 735, y: g.open.minY - 4), tabs = CGPoint(x: 735, y: g.open.minY - 20), below = CGPoint(x: 735, y: g.reach.minY - 3)
+        #expect(g.isHot(gap, isOpen: true))
+        #expect(g.isHot(tabs, isOpen: true))
+        #expect(!g.isHot(below, isOpen: true))
+        #expect(!g.isHot(tabs, isOpen: false))
+    }
+
+    @Test func theClipboardKeepsTheNewestFirst() {
+        var h = ClipHistory()
+        h.add("one"); h.add("two"); h.add("one")
+        #expect(h.texts == ["one", "two"])
+        let blank = h.add("  \n"), huge = h.add(String(repeating: "x", count: ClipHistory.longest + 1))
+        #expect(!blank && !huge)
+        for i in 0..<50 { h.add("text \(i)") }
+        #expect(h.texts.count == ClipHistory.capacity)
+        #expect(h.texts.first == "text 49")
+    }
+
+    @Test func passwordsAreLeftOut() {
+        #expect(ClipHistory.mayKeep(types: ["public.utf8-plain-text"]))
+        #expect(!ClipHistory.mayKeep(types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"]))
+    }
+
+    @Test func homeTakesAppsOnceAndNothingElse() {
+        var h = HomeApps(["/Applications/A.app/", "/Applications/A.app", "/tmp/file.txt", "relative.app"])
+        #expect(h.paths == ["/Applications/A.app"])
+        for i in 0..<20 { h.add("/Applications/\(i).app") }
+        #expect(h.isFull && h.paths.count == HomeApps.capacity)
+        h.remove("/Applications/A.app")
+        #expect(!h.isFull)
+    }
+
+    @Test func appsAreReadFromTheDock() {
+        let good: [String: Any] = ["tile-data": ["file-data": ["_CFURLString": "file:///Applications/My%20App.app/"]]]
+        let odd: [Any] = [good, "text", ["tile-data": 3], ["tile-data": ["file-data": ["_CFURLString": "https://example.com"]]]]
+        #expect(HomeApps.inDock(odd) == ["/Applications/My App.app"])
     }
 }

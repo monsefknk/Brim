@@ -218,6 +218,12 @@ struct SettingsView: View {
                 Toggle("Trackpad feedback when the notch opens", isOn: $model.haptics)
             }
             Section {
+                Toggle("Always open on Home", isOn: $model.openToHome).disabled(!model.tabs.shows(.home))
+                Toggle("Keep a clipboard history", isOn: $model.keepsClipboard)
+            } footer: {
+                Text("The last \(ClipHistory.capacity) texts you copy, kept until Brim quits. macOS may ask whether Brim can read them.").foregroundStyle(.secondary)
+            }
+            Section {
                 AccentRow(accent: $model.accent)
             } footer: {
                 Text("For the timer, today's date, buttons and the animations.").foregroundStyle(.secondary)
@@ -337,7 +343,6 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Section {
-                Toggle("Open the notch on the player", isOn: $model.openToPlayer).disabled(!model.tabs.shows(.player))
             } footer: {
                 Text(model.tabs.shows(.player) ? "Turn off to reopen on the last tab you used." : "The Music tab is switched off under Tabs.").foregroundStyle(.secondary)
             }

@@ -62,12 +62,28 @@ final class LevelWatcher {
     }
 
     fileprivate func volumeChanged(on changed: AudioObjectID) {
-        guard changed == device, Date.now > quietUntil, model.showsWhileClosed, model.levelBars, let v = Self.volume(of: device) else { return }
+        if changed == device, model.isOpen { model.volume = level }
+        guard changed == device, Date.now > quietUntil, model.showsWhileClosed, model.levelBars, !model.isOpen, let v = Self.volume(of: device) else { return }
         let muted = Self.isMuted(device) || v < 0.005
         NotchController.log("brim: volume \(Int((v * 100).rounded()))%\(muted ? " muted" : "")")
         let symbol = muted ? "speaker.slash.fill" : v < 0.34 ? "speaker.wave.1.fill" : v < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill"
         model.post(Peek(key: "level", symbol: symbol, text: muted ? "Muted" : "\(Int((v * 100).rounded()))%",
                         priority: .alert, duration: 1.6, level: muted ? 0 : Double(v)))
+    }
+
+    /// The volume now, or nil when the output has none that can be set (many displays).
+    var level: Double? {
+        var addr = volumeAddress, canSet = DarwinBoolean(false)
+        guard let v = Self.volume(of: device), AudioObjectIsPropertySettable(device, &addr, &canSet) == noErr, canSet.boolValue else { return nil }
+        return Self.isMuted(device) ? 0 : Double(v)
+    }
+
+    func setVolume(_ level: Double) {
+        var addr = volumeAddress, v = Float32(level)
+        AudioObjectSetPropertyData(device, &addr, 0, nil, UInt32(MemoryLayout<Float32>.size), &v)
+        guard level > 0, Self.isMuted(device) else { return }
+        var mute = muteAddress, off = UInt32(0)
+        AudioObjectSetPropertyData(device, &mute, 0, nil, UInt32(MemoryLayout<UInt32>.size), &off)
     }
 
     private var volumeAddress: AudioObjectPropertyAddress {
@@ -536,7 +552,7 @@ struct WelcomeView: View {
                 TourItem(symbol: "timer", title: "Focus", text: "Pomodoro sessions traced along the notch.")
                 TourItem(symbol: "tray", title: "Shelf", text: "Drag files to the notch to keep them or AirDrop them.")
                 TourItem(symbol: "calendar", title: "Next up", text: "Your meetings, with a Join button.")
-                TourItem(symbol: "note.text", title: "Notes", text: "A scratchpad that saves as you type.")
+                TourItem(symbol: "house", title: "Home", text: "Music, your day, volume and your apps.")
                 TourItem(symbol: "sparkles", title: "Animations", text: "AirPods, the charger and more drop out of the notch.")
             }
             Text("Settings and Quit live in the menu bar icon.").font(.callout).foregroundStyle(.secondary)

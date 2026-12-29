@@ -8,7 +8,9 @@ public struct NotchGeometry: Equatable, Sendable {
     public var closed: CGRect
     public var hasHardwareNotch: Bool
 
-    public static let openSize = CGSize(width: 620, height: 240)
+    public static let openSize = CGSize(width: 620, height: 212)
+    /// The bar of tabs that floats below the open panel.
+    public static let dockHeight: CGFloat = 36, dockGap: CGFloat = 8
     /// Room around the open panel for its shadow. Without it the shadow ends in a hard edge.
     public static let shadowRoom = CGSize(width: 36, height: 44)
     /// Extra margin around the closed notch that still counts as "hovering", so it's easy to hit.
@@ -39,15 +41,21 @@ public struct NotchGeometry: Equatable, Sendable {
         return CGRect(x: x, y: screen.maxY - s.height, width: s.width, height: s.height)
     }
 
-    /// The window: the open panel and its shadow. It ignores the mouse except where `isHot` says.
+    /// The open panel together with the tabs below it, and the gap the pointer crosses between them.
+    public var reach: CGRect {
+        let down = Self.dockHeight + Self.dockGap
+        return CGRect(x: open.minX, y: open.minY - down, width: open.width, height: open.height + down)
+    }
+
+    /// The window: the open panel, its tabs and their shadow. It ignores the mouse except where `isHot` says.
     public var window: CGRect {
-        let o = open, room = Self.shadowRoom
+        let o = reach, room = Self.shadowRoom
         return CGRect(x: o.minX - room.width, y: o.minY - room.height, width: o.width + 2 * room.width, height: o.height + room.height)
     }
 
     /// Whether a mouse position should open (or keep open) the notch.
     public func isHot(_ p: CGPoint, isOpen: Bool) -> Bool {
-        let zone = isOpen ? open : closed.insetBy(dx: -Self.hoverMargin, dy: -Self.hoverMargin)
+        let zone = isOpen ? reach : closed.insetBy(dx: -Self.hoverMargin, dy: -Self.hoverMargin)
         // Points above the screen top (cursor pinned to the edge) count as inside horizontally.
         return p.x >= zone.minX && p.x <= zone.maxX && p.y >= zone.minY && p.y <= screen.maxY + 1
     }

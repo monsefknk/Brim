@@ -35,15 +35,15 @@ enum Snapshots {
         }
         let focusOpen = model { m in m.timer = timer; m.tab = .focus }
         for spot in [DropSpot.shelf, .airDrop] {
-            save(scene(model { m in m.tab = .shelf; m.dropTargeted = true; m.dropSpot = spot }, e: 1, crop: 270), dir.appending(path: "open-drop-\(spot.rawValue).png"))
+            save(scene(model { m in m.tab = .shelf; m.dropTargeted = true; m.dropSpot = spot }, e: 1, crop: 300), dir.appending(path: "open-drop-\(spot.rawValue).png"))
         }
-        save(scene(model { m in m.tab = .shelf }, e: 1, crop: 270), dir.appending(path: "empty-shelf.png"))
-        save(scene(model { m in m.tab = .player }, e: 1, crop: 270), dir.appending(path: "empty-player.png"))
+        save(scene(model { m in m.tab = .shelf }, e: 1, crop: 300), dir.appending(path: "empty-shelf.png"))
+        save(scene(model { m in m.tab = .player }, e: 1, crop: 300), dir.appending(path: "empty-player.png"))
         let fewer = model { m in
             m.timer = timer; m.tab = .focus
             for t in [BrimModel.Tab.player, .next, .mirror, .notes] { m.setTab(t, shown: false) }
         }
-        save(scene(fewer, e: 1, crop: 270), dir.appending(path: "fewer-tabs.png"))
+        save(scene(fewer, e: 1, crop: 300), dir.appending(path: "fewer-tabs.png"))
         let nextUp = model { m in
             m.timer = timer; m.tab = .next; m.calendarAccess = .granted
             m.events = [
@@ -87,22 +87,35 @@ enum Snapshots {
                                           .init(time: 80, text: "Hold the moment, let the evening go")])
             }
         }
-        save(scene(player(.vinyl), e: 1, crop: 270), dir.appending(path: "open-player.png"))
-        save(scene(player(.cover), e: 1, crop: 270), dir.appending(path: "open-player-cover.png"))
+        save(scene(player(.vinyl), e: 1, crop: 300), dir.appending(path: "open-player.png"))
+        save(scene(player(.cover), e: 1, crop: 300), dir.appending(path: "open-player-cover.png"))
         let closedMusic = player(.vinyl)
         closedMusic.timer = FocusTimer()
         closedMusic.peek = Peek(key: "music", symbol: "music.note", text: "", priority: .ambient, duration: nil)
         save(scene(closedMusic, e: 0, crop: 120), dir.appending(path: "closed-music.png"))
 
+        let home = player(.vinyl)
+        home.tab = .home; home.volume = 0.62; home.timer = FocusTimer()
+        home.homeApps = HomeApps(["Safari", "Mail", "Messages", "Notes", "Maps", "Photos", "Music", "Calendar"].map { "/System/Applications/\($0).app" }.map {
+            FileManager.default.fileExists(atPath: $0) ? $0 : "/Applications/" + ($0 as NSString).lastPathComponent })
+        save(scene(home, e: 1, crop: 300), dir.appending(path: "open-home.png"))
+        let quiet = model { m in m.tab = .home; m.volume = 0.1; m.battery = battery }
+        save(scene(quiet, e: 1, crop: 300), dir.appending(path: "empty-home.png"))
+        save(scene(model { m in m.tab = .clipboard; m.battery = battery }, e: 1, crop: 300), dir.appending(path: "off-clipboard.png"))
+        let clips = model { m in
+            m.tab = .clipboard; m.battery = battery; m.keepsClipboard = true
+            for t in ["let area = width * height", "The meeting moved to Thursday at three, same room as last time. Bring the printed plan.", "https://example.com/holiday-photos", "12 Harbour Street"] { m.clips.add(t) }
+        }
+        save(scene(clips, e: 1, crop: 300), dir.appending(path: "open-clipboard.png"))
         for m in [running, focusOpen, nextUp, shelf, notes] { m.battery = battery; m.track = song; m.cpu = 0.23; m.memory = 0.61; m.calendarAccess = .granted; m.events = nextUp.events }
         save(scene(running, e: 0, crop: 120), dir.appending(path: "closed-timer.png"))
-        save(scene(focusOpen, e: 1, crop: 270), dir.appending(path: "open-focus.png"))
-        save(scene(shelf, e: 1, crop: 270), dir.appending(path: "open-shelf.png"))
-        save(scene(nextUp, e: 1, crop: 270), dir.appending(path: "open-next.png"))
-        save(scene(notes, e: 1, crop: 270), dir.appending(path: "open-notes.png"))
+        save(scene(focusOpen, e: 1, crop: 300), dir.appending(path: "open-focus.png"))
+        save(scene(shelf, e: 1, crop: 300), dir.appending(path: "open-shelf.png"))
+        save(scene(nextUp, e: 1, crop: 300), dir.appending(path: "open-next.png"))
+        save(scene(notes, e: 1, crop: 300), dir.appending(path: "open-notes.png"))
         save(scene(meetingPeek, e: 0, crop: 120), dir.appending(path: "closed-meeting.png"))
-        save(scene(tools, e: 1, crop: 270), dir.appending(path: "open-tools.png"))
-        save(scene(mirror, e: 1, crop: 270), dir.appending(path: "open-mirror.png"))
+        save(scene(tools, e: 1, crop: 300), dir.appending(path: "open-tools.png"))
+        save(scene(mirror, e: 1, crop: 300), dir.appending(path: "open-mirror.png"))
         let volume = model { m in m.peek = Peek(key: "level", symbol: "speaker.wave.2.fill", text: "62%", priority: .alert, level: 0.62) }
         save(scene(volume, e: 0, crop: 120), dir.appending(path: "closed-volume.png"))
         // Frames for the open/close GIF.
@@ -112,7 +125,7 @@ enum Snapshots {
         for i in 0...n {
             let t = Double(i) / Double(n)
             let eased = 1 - pow(2, -9 * t) * cos(t * 7.5)          // spring-like overshoot
-            save(scene(focusOpen, e: max(0, CGFloat(eased)), crop: 270), frames.appending(path: String(format: "f%03d.png", i)))
+            save(scene(focusOpen, e: max(0, CGFloat(eased)), crop: 300), frames.appending(path: String(format: "f%03d.png", i)))
         }
     }
 
@@ -264,6 +277,20 @@ enum Snapshots {
         .clipped()
         .tint(Palette.accent)
         .accentColor(Palette.accent)
+    }
+
+    /// App icons can be HDR, and one of them would turn the whole picture into an HDR one.
+    static func plain(_ image: NSImage) -> NSImage? {
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 128, pixelsHigh: 128, bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?
+            .retagging(with: .sRGB) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(x: 0, y: 0, width: 128, height: 128))
+        NSGraphicsContext.restoreGraphicsState()
+        let flat = NSImage(size: NSSize(width: 128, height: 128))
+        flat.addRepresentation(rep)
+        return flat
     }
 
     static func save(_ view: some View, _ url: URL) {

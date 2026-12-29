@@ -106,10 +106,10 @@ struct NotchView: View {
             }
             ZStack(alignment: .topLeading) {
                 if e > 0.5 {
-                    OpenNotch(model: model, live: fixedExpansion == nil)
+                    OpenNotch(model: model, live: fixedExpansion == nil, notchHeight: layout.notch.height)
                         // Laid out for the open notch from the start, so nothing is squeezed on the way.
-                        .frame(width: full.width - 2 * layout.flare(1) - 36, height: full.height - layout.notch.height - 14, alignment: .top)
-                        .offset(x: full.minX + layout.flare(1) + 18, y: layout.notch.height + 4)
+                        .frame(width: full.width - 2 * layout.flare(1) - 36, height: full.height - layout.notch.height - 22, alignment: .top)
+                        .offset(x: full.minX + layout.flare(1) + 18, y: layout.notch.height + 8)
                         .opacity((e - 0.5) * 2)
                         .transition(unfold)
                 }
@@ -119,12 +119,28 @@ struct NotchView: View {
             .mask(alignment: .topLeading) {
                 NotchShape(flare: flare, corner: corner).frame(width: r.width, height: r.height).offset(x: r.minX)
             }
+            if e > 0.5 {
+                TabBar(model: model)
+                    .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+                    .frame(width: layout.window.width)
+                    .offset(x: layout.notchCenterX - layout.window.width / 2, y: full.height + NotchGeometry.dockGap)
+                    .opacity((e - 0.5) * 2)
+                    .transition(dockTurn)
+            }
         }
         .frame(width: layout.window.width, height: layout.window.height, alignment: .topLeading)
         .animation(fixedExpansion == nil ? .spring(response: 0.38, dampingFraction: 0.78) : nil, value: model.isOpen)
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: wingKey)
         .animation(calm ? .easeInOut(duration: 0.25) : .spring(response: 0.5, dampingFraction: 0.7), value: model.moment?.id)
         .environment(\.colorScheme, .dark)
+    }
+
+    /// The tabs slip out from under the panel, and go before it closes.
+    private var dockTurn: AnyTransition {
+        let come = AnyTransition.opacity.animation(.easeOut(duration: 0.2).delay(0.12))
+        let gone = AnyTransition.opacity.animation(.easeOut(duration: 0.1))
+        guard !calm else { return .asymmetric(insertion: come, removal: gone) }
+        return .asymmetric(insertion: come.combined(with: .offset(y: -14)), removal: gone.combined(with: .offset(y: -10)))
     }
 
     /// What's inside follows the notch open, and is gone before it has closed.
@@ -437,7 +453,7 @@ struct NotesPane: View {
             .lineSpacing(1.5)
             .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxHeight: .infinity, alignment: .top)
-            .background(.white.opacity(0.07), in: .rect(cornerRadius: 12))
+            .background(.white.opacity(0.07), in: .rect(cornerRadius: 18, style: .continuous))
             HStack(spacing: 14) {
                 Spacer()
                 if let cleared, model.notes.isEmpty {
@@ -726,8 +742,8 @@ struct ToolTileLabel: View {
         .frame(width: 104, height: 70, alignment: .topLeading)
         .padding(.leading, 10).padding(.top, 9)
         .frame(width: 112, height: 78, alignment: .topLeading)
-        .background(.white.opacity(active ? 0.14 : hovering ? 0.11 : 0.07), in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(active ? Palette.accent.opacity(0.6) : .clear))
+        .background(.white.opacity(active ? 0.14 : hovering ? 0.11 : 0.07), in: .rect(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(active ? Palette.accent.opacity(0.6) : .clear))
         .onHover { hovering = $0 }
     }
 }

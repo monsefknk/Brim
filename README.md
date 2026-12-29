@@ -7,13 +7,17 @@
 ![macOS 14](https://img.shields.io/badge/macOS-14%2B-000?logo=apple)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
-Brim turns the notch into a small workspace. Hover over it and it opens onto a **music player**: the
-song's cover on a spinning record (or as a plain cover, if you prefer), with play, skip and a
-progress bar you can drag, for Apple Music, Spotify or YouTube Music. Beside it are a focus timer, a file
-shelf, your next meetings, a notepad and a small camera mirror, with your battery level in the corner.
+Brim turns the notch into a small workspace. Hover over it and it opens onto **Home**: what's
+playing, today and what's next, the volume, and the apps you open most. A bar of tabs floats below it, for a
+music player with the cover on a spinning record (Apple Music, Spotify or YouTube Music), a focus timer, a file
+shelf, your next meetings, a notepad, a clipboard history and a small camera mirror.
 While it's closed it stays empty: nothing is on screen until you go to it. If you'd rather have what's
 playing, volume, reminders and a running timer beside it, that's one switch in Settings. On a Force
 Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to put it away.
+
+| Home | Clipboard history |
+|---|---|
+| ![](screenshots/open-home.png) | ![](screenshots/open-clipboard.png) |
 
 | The player, with the cover on a spinning record | Or as a still album cover |
 |---|---|
@@ -48,7 +52,14 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
   reminders and short messages.
 - **Your colour**: the same accent as macOS, one of seven that suit a black notch, or any other. Colours
   too dark to see on black are lightened just enough.
-- **Music player**, the first screen when the notch opens. Pick the source in **Settings › Music**:
+- **Home**, the first screen when the notch opens: play and skip, the date with your next meeting, a volume
+  slider to drag, and up to ten apps. They start as the first eight in your Dock; **+** adds one and
+  right-click removes one. **Always open on Home** (Settings › General) can be turned off if you'd rather
+  the notch remember your last tab.
+- **Clipboard** (off until you switch it on): the last 20 texts you copied, one click from being copied
+  again. They're only in memory, so quitting Brim or hiding the tab forgets them, and what password
+  managers mark as private is skipped.
+- **Music player**. Pick the source in **Settings › Music**:
   - **Automatic**: whichever of Apple Music or Spotify is playing.
   - **Apple Music** or **Spotify** only.
   - **YouTube Music** in Chrome, Safari, Arc, Brave or Edge. It reads the page's Media Session and
@@ -56,12 +67,10 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
     on once (Brim tells you where to find it).
 
   Under **Artwork**, choose a **Spinning Vinyl** (the cover becomes the record's label,
-  turning at 33⅓ rpm, with a tonearm that lowers while it plays) or a still **Album Cover**. Either way
-  the player picks up a glow from the cover's colours. Drag the progress bar to seek. Click the cover to
-  open the player app. **Open the notch on the player** can be turned off if you'd rather the notch remember
-  your last tab. *Beside the notch*, a tiny cover and level meter show while Music or Spotify plays (they update from the players' own change notifications,
+  turning at 33⅓ rpm, with a tonearm that lowers while it plays) or a still **Album Cover**. Drag the progress bar to seek. Click the cover to
+  open the player app. *Beside the notch*, a tiny cover and level meter show while Music or Spotify plays (they update from the players' own change notifications,
   so nothing is polled).
-- **Lyrics**: the line being sung sits under the artist, in the cover's colour. Timed lyrics come
+- **Lyrics**: the line being sung sits under the artist. Timed lyrics come
   from [LRCLIB](https://lrclib.net), a free, open lyrics database; Brim sends it only the song's title,
   artist, album and length. If that exact song isn't there, it searches by title and artist and takes a
   version only if its length matches. Off until you switch it on, in the welcome tour or Settings › Music.
@@ -102,9 +111,9 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
   pop-up and in Settings › About. It installs the new version only if it's signed by the same
   developer as the copy you're running, then restarts itself. The new copy is checked in place before
   the old one goes, and the old one comes back if the swap fails. The daily check can be switched off.
-- **A calm layout**: icon tabs, with the chosen one's name beside its icon. Music, Shelf, Notes and Mirror
-  have the whole width to themselves. Tabs glide in from the side they're on, and nothing is ever drawn
-  outside the notch while it opens. With Reduce Motion on, they fade instead.
+- **A calm layout**: the tabs float in a bar below the notch, with the chosen one's name beside its icon. Home, Music, Shelf,
+  Notes, Clipboard and Mirror have the whole width to themselves. Tabs glide in from the side they're on, and nothing in the panel is ever drawn
+  outside it while it opens. With Reduce Motion on, they fade instead.
 - **Focus timer**: 25-minute sessions, short breaks, and a long break after every fourth session. The
   remaining time and a progress line along the edge show *beside the notch*. It keeps counting across
   relaunches. Breaks can start by themselves; the next session always waits for you.
@@ -123,17 +132,17 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
   to copy it again, or right-click for RGB. **Screenshot** copies an area to the clipboard.
 - **Mirror**: a small, mirrored camera preview for checking yourself before a call. The camera runs
   only while the Mirror tab is on screen, and stops the moment the notch closes or you switch tabs.
-- **Battery**: in the open notch's corner; hover over it for the time left, or why macOS is holding the
+- **Battery**: beside the notch while it's open; hover over it for the time left, or why macOS is holding the
   charge (Optimized Battery Charging or a charge limit).
 - **Gestures and feel**: hover to open, with a trackpad tick. Two-finger swipe **up** closes it, and it
   stays closed while your pointer rests there. Swipe **down** on the notch opens it at once, and
   **left** or **right** turns to the next or previous tab.
-- **⌃⌥B** opens or closes it from the keyboard. Then **←** and **→** change tabs, **1** to **7** pick one,
+- **⌃⌥B** opens or closes it from the keyboard. Then **←** and **→** change tabs, **1** to **9** pick one,
   **Space** plays or pauses (or starts the timer, on Focus) and **Esc** closes. Closing gives the
   keyboard back to the app you were in. Carbon hot keys need no Accessibility permission.
 - **Settings window**: the menu bar icon has just two items, **Settings…** (⌘,) and **Quit Brim**.
-  Settings has General (login, trackpad feedback, colour, what shows beside the notch, calendar, shortcuts,
-  shelf), Tabs (which of the seven the notch shows; swiping skips the others), Animations (a switch and a Play button for each), Music (source, and the artwork style with a
+  Settings has General (login, trackpad feedback, Home, clipboard history, colour, what shows beside the notch, calendar, shortcuts,
+  shelf), Tabs (which of the nine the notch shows; swiping skips the others), Animations (a switch and a Play button for each), Music (source, and the artwork style with a
   live preview of each) and Focus (session length).
 - **Peeks** *beside the notch*: session finished, files added, meetings. A priority queue decides which
   one shows.
@@ -189,7 +198,7 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
 - **Peeks** start their clock only when shown. A message hidden behind "Focus done" still gets its full
   three seconds afterwards.
 
-All of this logic is in `BrimKit`, as pure value types with injected time. **113 tests**:
+All of this logic is in `BrimKit`, as pure value types with injected time. **118 tests**:
 
 ```bash
 cd BrimKit && swift test
@@ -219,7 +228,8 @@ What changed:
   test runs a whole focus session with a meeting in it on fewer than 35 wake-ups.
 - **Previews made elsewhere.** The Shelf asks Quick Look for its pictures in the background and keeps
   them. Looking icons up while drawing used to hold the notch up for 90 ms.
-- **Events instead of polling.** Battery changes come from an IOKit run-loop source and track changes
+- **Events instead of polling.** The one exception is the clipboard history: macOS doesn't announce copies, so while
+  it's on, Brim looks at one number about once a second. Battery changes come from an IOKit run-loop source and track changes
   from Music and Spotify notifications, volume from Core Audio, and brightness from the display's
   registry entry. CPU and memory are sampled only while Tools is on screen.
 - **Measured, not guessed.** `BRIM_BENCH=1` runs the notch through everything and logs processor time,

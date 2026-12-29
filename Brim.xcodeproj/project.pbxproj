@@ -24,6 +24,7 @@
 		B4EA3EA6F3BACC4C3E3C1EB8 /* PlayerPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5A1AF61E8FA8C84BF0F2ED /* PlayerPane.swift */; };
 		BA9A7C13F40AF55DA107C419 /* BrimApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51A8E00185AE04B02A503698 /* BrimApp.swift */; };
 		C059ECA1BF8B8F111A55361C /* NoteText.swift in Sources */ = {isa = PBXBuildFile; fileRef = E433EDA5E581CE86333C3339 /* NoteText.swift */; };
+		CB5BE4259F203F28BE25E9C0 /* HomePane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CB1207DE928CDE8FF7B4845 /* HomePane.swift */; };
 		E16E7591BCB9CADC97C7D970 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = A7DF81947048FA3B62351D1E /* LICENSE */; };
 		E2FE0F53ADC0A300D5BD048F /* NotchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1141CAB135F24C3E93C47152 /* NotchView.swift */; };
 		E39046FFC438C9DDF1047A1D /* Drops.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E6BE82696A85B08FAAB9D2E /* Drops.swift */; };
@@ -33,6 +34,7 @@
 
 /* Begin PBXFileReference section */
 		02EE74696AF2B32DC0F86FC2 /* HappeningViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HappeningViews.swift; sourceTree = "<group>"; };
+		0CB1207DE928CDE8FF7B4845 /* HomePane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomePane.swift; sourceTree = "<group>"; };
 		0D1FC923CB3792F5762E34AA /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1141CAB135F24C3E93C47152 /* NotchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchView.swift; sourceTree = "<group>"; };
 		2BE358B9B7D847BFC2C9CD53 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
@@ -92,6 +94,7 @@
 				E08CEC6DD3F1F49A477C91BC /* Extras.swift */,
 				757066C05E9E14D5020BC715 /* FileViews.swift */,
 				02EE74696AF2B32DC0F86FC2 /* HappeningViews.swift */,
+				0CB1207DE928CDE8FF7B4845 /* HomePane.swift */,
 				0D1FC923CB3792F5762E34AA /* Info.plist */,
 				3C961733681CEE5D33779AED /* Model.swift */,
 				B33FABD00DE3D0CDF748B1CD /* MomentView.swift */,
@@ -209,6 +212,7 @@
 				18BCC0D3DB48211174F69E10 /* Extras.swift in Sources */,
 				1EEB7285A6CBBF0A04B7C1CB /* FileViews.swift in Sources */,
 				52B184F74C012CA01AF32901 /* HappeningViews.swift in Sources */,
+				CB5BE4259F203F28BE25E9C0 /* HomePane.swift in Sources */,
 				2B71EC75F19C74F86152E7F6 /* Model.swift in Sources */,
 				ED02894C8F14BBF1013CD536 /* MomentView.swift in Sources */,
 				E2FE0F53ADC0A300D5BD048F /* NotchView.swift in Sources */,
@@ -277,7 +281,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 7;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -290,7 +294,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.5;
+				MARKETING_VERSION = 1.6;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -335,7 +339,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 6;
+				CURRENT_PROJECT_VERSION = 7;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -354,7 +358,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.5;
+				MARKETING_VERSION = 1.6;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
