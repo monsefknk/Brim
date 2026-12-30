@@ -53,8 +53,8 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
 - **Your colour**: the same accent as macOS, one of seven that suit a black notch, or any other. Colours
   too dark to see on black are lightened just enough.
 - **Home**, the first screen when the notch opens: play and skip, the date with your next meeting, a volume
-  slider to drag, and up to ten apps. They start as the first eight in your Dock; **+** adds one and
-  right-click removes one. **Always open on Home** (Settings › General) can be turned off if you'd rather
+  slider to drag, and up to ten apps. They start as the first eight in your Dock; change them,
+  add, remove or reorder them in **Settings › Home**, or right-click one in the notch. **Always open on Home** (there too) can be turned off if you'd rather
   the notch remember your last tab.
 - **Clipboard** (off until you switch it on): the last 20 texts you copied, one click from being copied
   again. They're only in memory, so quitting Brim or hiding the tab forgets them, and what password
@@ -141,8 +141,9 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
   **Space** plays or pauses (or starts the timer, on Focus) and **Esc** closes. Closing gives the
   keyboard back to the app you were in. Carbon hot keys need no Accessibility permission.
 - **Settings window**: the menu bar icon has just two items, **Settings…** (⌘,) and **Quit Brim**.
-  Settings has General (login, trackpad feedback, Home, clipboard history, colour, what shows beside the notch, calendar, shortcuts,
-  shelf), Tabs (which of the nine the notch shows; swiping skips the others), Animations (a switch and a Play button for each), Music (source, and the artwork style with a
+  ⌘Q in Settings only closes that window.
+  Settings has General (login, trackpad feedback, clipboard history, colour, what shows beside the notch, calendar, shortcuts,
+  shelf), Home (its apps), Tabs (which of the nine the notch shows; swiping skips the others), Animations (a switch and a Play button for each), Music (source, and the artwork style with a
   live preview of each) and Focus (session length).
 - **Peeks** *beside the notch*: session finished, files added, meetings. A priority queue decides which
   one shows.
@@ -198,7 +199,7 @@ Touch trackpad you feel a soft tick as it opens; swipe up with two fingers to pu
 - **Peeks** start their clock only when shown. A message hidden behind "Focus done" still gets its full
   three seconds afterwards.
 
-All of this logic is in `BrimKit`, as pure value types with injected time. **118 tests**:
+All of this logic is in `BrimKit`, as pure value types with injected time. **119 tests**:
 
 ```bash
 cd BrimKit && swift test

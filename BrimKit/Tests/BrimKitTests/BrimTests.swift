@@ -1167,6 +1167,21 @@ let t0 = Date(timeIntervalSinceReferenceDate: 0)
         #expect(!h.isFull)
     }
 
+    @Test func appsOnHomeCanBeChangedAndMoved() {
+        var h = HomeApps(["/A.app", "/B.app", "/C.app"])
+        h.replace("/B.app", with: "/D.app/")
+        #expect(h.paths == ["/A.app", "/D.app", "/C.app"])
+        h.replace("/A.app", with: "/C.app")             // there already: they trade places
+        #expect(h.paths == ["/C.app", "/D.app", "/A.app"])
+        let odd = h.replace("/C.app", with: "/tmp/x.txt")
+        #expect(!odd)
+        h.move("/A.app", by: -1)
+        h.move("/C.app", by: -1)
+        #expect(h.paths == ["/C.app", "/A.app", "/D.app"])
+        #expect(!h.canMove("/D.app", by: 1))
+        #expect(h.canMove("/D.app", by: -1))
+    }
+
     @Test func appsAreReadFromTheDock() {
         let good: [String: Any] = ["tile-data": ["file-data": ["_CFURLString": "file:///Applications/My%20App.app/"]]]
         let odd: [Any] = [good, "text", ["tile-data": 3], ["tile-data": ["file-data": ["_CFURLString": "https://example.com"]]]]

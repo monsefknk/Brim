@@ -1,6 +1,7 @@
 import AppKit
 import BrimKit
 import Carbon.HIToolbox
+import OSLog
 import SwiftUI
 
 @main
@@ -37,6 +38,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var levels: LevelWatcher?
     var events: EventWatcher?
     private var bench: Bench?
+
+    /// ⌘Q in one of Brim's windows closes the window. Brim has no Dock icon to come back from, so it only
+    /// quits when it's asked to in its menu.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let event = NSApp.currentEvent
+        let byKey = event?.type == .keyDown && event?.modifierFlags.contains(.command) == true
+        if byKey, closeWindows() { return .terminateCancel }
+        Logger(subsystem: "dev.portfolio.brim", category: "quit").notice("quitting, \(byKey ? "with the keyboard" : "from the menu or by another app", privacy: .public)")
+        NotchController.log("brim: quitting\(byKey ? " with the keyboard" : "")")
+        return .terminateNow
+    }
+
+    /// Returns false if there were none.
+    private func closeWindows() -> Bool {
+        let open = NSApp.windows.filter { $0.isVisible && $0.styleMask.contains(.titled) }
+        for w in open { if let p = w as? NSOpenPanel { p.cancel(nil) } else { w.performClose(nil) } }
+        return !open.isEmpty
+    }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let args = ProcessInfo.processInfo.arguments
@@ -77,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "notes": rehearseNotes()
             case "tabs": rehearseTabs()
             case "home": rehearseHome()
+            case "windows": rehearseWindows()
             case "closed": rehearseClosed()
             default: stress()
             }
@@ -241,6 +261,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             d = drawn(host); say("an animation", d.height > 60, d)
             try? await Task.sleep(for: .seconds(4.5))
             d = drawn(host); say("after it", d.strength == 0, d)
+            exit(0)
+        }
+    }
+
+    /// Debug only: closing Brim's windows must leave it running.
+    private func rehearseWindows() {
+        Task {
+            for round in 1...2 {
+                SettingsWindow.shared.show(model: model, pane: .home)
+                try? await Task.sleep(for: .seconds(1))
+                let titled = NSApp.windows.filter { $0.isVisible && $0.styleMask.contains(.titled) }
+                titled.forEach { $0.performClose(nil) }
+                try? await Task.sleep(for: .seconds(1.5))
+                NotchController.log("windows: \(round): closed \(titled.count), still running, \(NSApp.isActive ? "STILL IN FRONT" : "front given back")")
+            }
+            model.chooseApp()
+            try? await Task.sleep(for: .seconds(2))
+            let panels = NSApp.windows.compactMap { $0 as? NSOpenPanel }.filter(\.isVisible)
+            panels.forEach { $0.cancel(nil) }
+            try? await Task.sleep(for: .seconds(2))
+            NotchController.log("windows: picker closed (\(panels.count)), still running, \(NSApp.isActive ? "STILL IN FRONT" : "front given back")")
+            @MainActor func commandQ() {
+                guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: 0, context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12) else { return }
+                NSApp.postEvent(e, atStart: false)
+            }
+            if NSApp.isActive { NotchController.log("windows: ⌘Q with nothing open"); commandQ(); try? await Task.sleep(for: .seconds(2)) }
+            SettingsWindow.shared.show(model: model)
+            try? await Task.sleep(for: .seconds(1))
+            commandQ()
+            try? await Task.sleep(for: .seconds(2))
+            NotchController.log("windows: ⌘Q in Settings: still running, \(NSApp.isActive ? "STILL IN FRONT" : "front given back")")
             exit(0)
         }
     }

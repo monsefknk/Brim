@@ -70,7 +70,12 @@ struct HomePane: View {
     private var apps: some View {
         HStack(spacing: 0) {
             ForEach(model.homeApps.paths, id: \.self) { path in
-                AppIcon(path: path, live: live) { model.openApp(path) } remove: { model.homeApps.remove(path) }
+                AppIcon(path: path, live: live) { model.openApp(path) } menu: {
+                    Button("Change…") { model.chooseApp(replacing: path) }
+                    Button("Remove") { model.homeApps.remove(path) }
+                    Divider()
+                    Button("Edit Apps…") { SettingsWindow.shared.show(model: model, pane: .home) }
+                }
                     .frame(maxWidth: .infinity)
             }
             if !model.homeApps.isFull {
@@ -89,11 +94,11 @@ struct HomePane: View {
     }
 }
 
-private struct AppIcon: View {
+private struct AppIcon<Menu: View>: View {
     var path: String
     var live: Bool
     var open: () -> Void
-    var remove: () -> Void
+    @ViewBuilder var menu: () -> Menu
     @State private var picture: NSImage?
     @State private var hovering = false
 
@@ -118,7 +123,7 @@ private struct AppIcon: View {
         .onHover { hovering = $0 }
         .animation(.spring(response: 0.25, dampingFraction: 0.65), value: hovering)
         .help(name).accessibilityLabel("Open \(name)")
-        .contextMenu { Button("Remove \(name)", action: remove) }
+        .contextMenu(menuItems: menu)
         .task(id: path) { if live { picture = await FilePictures.shared.picture(for: file) } }
     }
 }
@@ -266,6 +271,31 @@ private struct ClipCard: View {
     }
 }
 
+/// Brim comes to the front for its windows. Once they're closed, the app that was there gets its place
+/// back: otherwise the next ⌘Q, meant for that app, would quit Brim without anyone noticing.
+@MainActor
+enum Front {
+    private static var before: NSRunningApplication?
+
+    static func take() {
+        if let app = NSWorkspace.shared.frontmostApplication, app != .current { before = app }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// A window can take a moment to go, so this looks a few times. It waits for Brim's other windows.
+    static func giveBack(tries: Int = 6) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            guard NSApp.isActive else { return }
+            if NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) {
+                if tries > 1 { giveBack(tries: tries - 1) }
+                return
+            }
+            if let app = before, !app.isTerminated { app.activate() } else { NSApp.deactivate() }
+            before = nil
+        }
+    }
+}
+
 extension BrimModel {
     /// The apps in the Dock, to start with something useful.
     static func dockApps() -> HomeApps {
@@ -278,16 +308,21 @@ extension BrimModel {
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init())
     }
 
-    func chooseApp() {
+    /// Asks for apps to add, or for one to take another's place.
+    func chooseApp(replacing old: String? = nil) {
         let panel = NSOpenPanel()
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.allowedContentTypes = [.applicationBundle]
-        panel.allowsMultipleSelection = true
-        panel.prompt = "Add"
-        NSApp.activate(ignoringOtherApps: true)
+        panel.allowsMultipleSelection = old == nil
+        panel.prompt = old == nil ? "Add" : "Choose"
+        Front.take()
         panel.begin { [weak self] answer in
-            guard answer == .OK else { return }
-            MainActor.assumeIsolated { panel.urls.forEach { self?.homeApps.add($0.path) } }
+            MainActor.assumeIsolated {
+                Front.giveBack()
+                guard answer == .OK else { return }
+                if let old, let url = panel.url { self?.homeApps.replace(old, with: url.path) }
+                else { panel.urls.forEach { self?.homeApps.add($0.path) } }
+            }
         }
     }
 

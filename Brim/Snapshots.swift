@@ -200,6 +200,7 @@ enum Snapshots {
         let m = BrimModel(restore: false)
         m.accent = .custom(Accent.presets[0].swatch)
         m.shelf.add(["a.pdf", "b.png"].map { URL(fileURLWithPath: "/tmp/brim-demo/" + $0) })
+        m.homeApps = HomeApps(["Mail", "Messages", "Notes", "Maps", "Photos"].map { "/System/Applications/\($0).app" })
         for pane in SettingsView.Pane.allCases {
             if pane == .tabs { m.setTab(.mirror, shown: false); m.setTab(.notes, shown: false) }
             let name = "settings-" + pane.rawValue.lowercased()

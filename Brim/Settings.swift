@@ -76,7 +76,7 @@ final class SettingsWindow {
     static let shared = SettingsWindow()
     private var window: NSWindow?
 
-    func show(model: BrimModel) {
+    func show(model: BrimModel, pane: SettingsView.Pane? = nil) {
         if window == nil {
             let w = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsView.size),
                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
@@ -84,19 +84,24 @@ final class SettingsWindow {
             w.isReleasedWhenClosed = false
             w.contentViewController = NSHostingController(rootView: SettingsView(model: model))
             w.center()
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+                MainActor.assumeIsolated { Front.giveBack() }
+            }
             window = w
         }
-        NSApp.activate(ignoringOtherApps: true)
+        if let pane { window?.contentViewController = NSHostingController(rootView: SettingsView(model: model, pane: pane)) }
+        Front.take()
         window?.makeKeyAndOrderFront(nil)
     }
 }
 
 struct SettingsView: View {
     enum Pane: String, CaseIterable {
-        case general = "General", tabs = "Tabs", animations = "Animations", music = "Music", focus = "Focus", about = "About"
+        case general = "General", home = "Home", tabs = "Tabs", animations = "Animations", music = "Music", focus = "Focus", about = "About"
         var symbol: String {
             switch self {
             case .general: "gearshape"
+            case .home: "house"
             case .tabs: "rectangle.grid.1x2"
             case .animations: "sparkles"
             case .music: "music.note"
@@ -107,6 +112,7 @@ struct SettingsView: View {
         var subtitle: String {
             switch self {
             case .general: "Starting up, colour, calendar and shortcuts"
+            case .home: "The apps on it, and when it opens"
             case .tabs: "What the open notch has in it"
             case .animations: "What drops out of the notch, and when"
             case .music: "Your player, its artwork and lyrics"
@@ -117,6 +123,7 @@ struct SettingsView: View {
     }
     @Bindable var model: BrimModel
     @State var pane: Pane = .general
+    @State private var askingForDock = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -141,7 +148,7 @@ struct SettingsView: View {
                         Text(p.rawValue).font(.system(size: 11, weight: pane == p ? .semibold : .regular))
                     }
                     .foregroundStyle(pane == p ? AnyShapeStyle(Palette.accent) : AnyShapeStyle(.secondary))
-                    .frame(width: 82, height: 50)
+                    .frame(width: 74, height: 50)
                     .background(.primary.opacity(pane == p ? 0.08 : 0), in: .rect(cornerRadius: 9, style: .continuous))
                     .contentShape(.rect)
                 }
@@ -173,12 +180,42 @@ struct SettingsView: View {
     @ViewBuilder private func content(_ p: Pane) -> some View {
         switch p {
         case .general: general
+        case .home: home
         case .tabs: tabs
         case .animations: animations
         case .music: music
         case .focus: focus
         case .about: about
         }
+    }
+
+    // MARK: Home
+
+    private var home: some View {
+        Form {
+            Section {
+                Toggle("Always open on Home", isOn: $model.openToHome)
+            } footer: {
+                if !model.tabs.shows(.home) { Text("Home is hidden: switch it on under Tabs.").foregroundStyle(.secondary) }
+            }
+            .disabled(!model.tabs.shows(.home))
+            Section {
+                ForEach(model.homeApps.paths, id: \.self) { HomeAppRow(path: $0, model: model) }
+                HStack {
+                    Button("Add App…") { model.chooseApp() }.disabled(model.homeApps.isFull)
+                    Spacer()
+                    Button("Use the Dock's Apps") { askingForDock = true }
+                        .confirmationDialog("Replace these apps with the first ones in your Dock?", isPresented: $askingForDock) {
+                            Button("Replace") { model.homeApps = BrimModel.dockApps() }
+                        }
+                }
+            } header: {
+                Text("Apps")
+            } footer: {
+                Text("Up to \(HomeApps.capacity), from left to right. You can also right-click an app in the notch.").foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
     }
 
     // MARK: Tabs
@@ -218,7 +255,6 @@ struct SettingsView: View {
                 Toggle("Trackpad feedback when the notch opens", isOn: $model.haptics)
             }
             Section {
-                Toggle("Always open on Home", isOn: $model.openToHome).disabled(!model.tabs.shows(.home))
                 Toggle("Keep a clipboard history", isOn: $model.keepsClipboard)
             } footer: {
                 Text("The last \(ClipHistory.capacity) texts you copy, kept until Brim quits. macOS may ask whether Brim can read them.").foregroundStyle(.secondary)
@@ -519,5 +555,33 @@ struct ProminentStyle: ButtonStyle {
             .padding(.vertical, compact ? 4 : 7)
             .background(Palette.accent.opacity(configuration.isPressed ? 0.75 : 1), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
+    }
+}
+
+/// One app of the row on Home: move it, put another in its place, or take it out.
+private struct HomeAppRow: View {
+    var path: String
+    var model: BrimModel
+
+    var body: some View {
+        let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        HStack(spacing: 12) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: path).resolvingSymlinksInPath().path))
+                .resizable().allowedDynamicRange(.standard).frame(width: 26, height: 26)
+            Text(name).lineLimit(1)
+            Spacer(minLength: 0)
+            step("chevron.up", -1, "Move \(name) left")
+            step("chevron.down", 1, "Move \(name) right")
+            Button("Change…") { model.chooseApp(replacing: path) }.accessibilityLabel("Change \(name)")
+            Button { model.homeApps.remove(path) } label: { Image(systemName: "minus.circle").frame(width: 18, height: 18).contentShape(.rect) }
+                .buttonStyle(.borderless).help("Remove \(name)").accessibilityLabel("Remove \(name)")
+        }
+    }
+
+    private func step(_ symbol: String, _ by: Int, _ label: String) -> some View {
+        Button { withAnimation { model.homeApps.move(path, by: by) } } label: {
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).frame(width: 18, height: 18).contentShape(.rect)
+        }
+        .buttonStyle(.borderless).disabled(!model.homeApps.canMove(path, by: by)).help(label).accessibilityLabel(label)
     }
 }

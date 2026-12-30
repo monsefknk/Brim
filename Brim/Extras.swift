@@ -290,7 +290,7 @@ extension BrimModel {
         guard !paths.isEmpty, let service = NSSharingService(named: .sendViaAirDrop) else { return false }
         let urls = paths.map { URL(fileURLWithPath: $0) }
         if service.canPerform(withItems: urls) {
-            NSApp.activate(ignoringOtherApps: true)
+            Front.take()
             // The service only keeps a weak hold on this.
             let sender = AirDropSender { [weak self] in self?.airDropped(urls) }
             airDropSender = sender
@@ -477,10 +477,13 @@ final class WelcomeWindow {
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
             w.contentViewController = NSHostingController(rootView: WelcomeView(model: model) { [weak self] in self?.close() })
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+                MainActor.assumeIsolated { Front.giveBack() }
+            }
             w.center()
             window = w
         }
-        NSApp.activate(ignoringOtherApps: true)
+        Front.take()
         window?.makeKeyAndOrderFront(nil)
     }
 
@@ -645,5 +648,7 @@ struct SlimLevel: View {
 final class AirDropSender: NSObject, NSSharingServiceDelegate {
     private let sent: () -> Void
     init(sent: @escaping () -> Void) { self.sent = sent }
-    func sharingService(_ service: NSSharingService, didShareItems items: [Any]) { sent() }
+    func sharingService(_ service: NSSharingService, didShareItems items: [Any]) { sent(); Front.giveBack() }
+    /// Also when it's cancelled.
+    func sharingService(_ service: NSSharingService, didFailToShareItems items: [Any], error: any Error) { Front.giveBack() }
 }

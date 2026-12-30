@@ -14,11 +14,33 @@ public struct HomeApps: Equatable, Sendable {
 
     @discardableResult
     public mutating func add(_ path: String) -> Bool {
-        var path = path
-        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        guard !isFull, path.hasPrefix("/"), path.hasSuffix(".app"), !paths.contains(path) else { return false }
+        guard !isFull, let path = Self.app(path), !paths.contains(path) else { return false }
         paths.append(path)
         return true
+    }
+
+    /// Puts another app in one's place. If that one is in the row already, the two trade places.
+    @discardableResult
+    public mutating func replace(_ old: String, with new: String) -> Bool {
+        guard let i = paths.firstIndex(of: old), let new = Self.app(new), new != old else { return false }
+        if let j = paths.firstIndex(of: new) { paths.swapAt(i, j) } else { paths[i] = new }
+        return true
+    }
+
+    /// One place to the left (-1) or right (1).
+    public mutating func move(_ path: String, by step: Int) {
+        guard canMove(path, by: step), let i = paths.firstIndex(of: path) else { return }
+        paths.swapAt(i, i + step)
+    }
+
+    public func canMove(_ path: String, by step: Int) -> Bool {
+        paths.firstIndex(of: path).map { paths.indices.contains($0 + step) } ?? false
+    }
+
+    private static func app(_ path: String) -> String? {
+        var path = path
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        return path.hasPrefix("/") && path.hasSuffix(".app") ? path : nil
     }
 
     public mutating func remove(_ path: String) { paths.removeAll { $0 == path } }
